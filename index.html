@@ -56,6 +56,12 @@
     padding: 8px 12px; font-size: 12px; color: var(--muted); line-height: 1.65; max-width: 330px; }
   .help b { color: var(--text); font-weight: 600; }
   .help.hidden { display: none; }
+  #lockHint { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: auto; cursor: pointer; }
+  #lockHint[hidden] { display: none; }
+  .lockcard { background: rgba(12,16,14,.82); border: 1px solid var(--accent); border-radius: 12px; padding: 14px 22px;
+    display: flex; flex-direction: column; gap: 4px; text-align: center; max-width: min(420px, calc(100vw - 32px)); }
+  .lockcard b { font-size: 16px; }
+  .lockcard span { font-size: 12px; color: var(--muted); }
   .btns { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; pointer-events: auto; }
   #netBadge { font-size: 12px; color: #9be38f; background: var(--panel); border: 1px solid rgba(155,227,143,.4); border-radius: 8px; padding: 5px 10px; text-align: center; }
   .modal { position: absolute; inset: 0; display: none; place-items: center; background: rgba(0,0,0,.55); pointer-events: auto; }
@@ -90,6 +96,9 @@
 <body>
 <div id="loading">Carregando…</div>
 <div id="hud">
+  <div id="lockHint" hidden>
+    <div class="lockcard"><b>Clique para controlar o taco</b><span>O mouse fica preso e o taco gira 360°, como num jogo de tiro · Esc solta o mouse</span></div>
+  </div>
   <div class="players">
     <div class="player" id="p0"><div class="name"><span>Jogador 1</span><span class="group"></span></div><div class="balls"></div></div>
     <div class="player" id="p1"><div class="name"><span>Jogador 2</span><span class="group"></span></div><div class="balls"></div></div>
@@ -109,7 +118,7 @@
     <b>← →</b> ajuste fino (<b>Shift</b> = mais fino) · <b>Espaço</b> também taca<br>
     <b>Efeito</b>: clique na bola branca ao lado ou <b>W A S D</b> (<b>X</b> centraliza)<br>
     <b>Botão direito</b> gira a câmera · <b>roda</b> zoom · <b>C</b> troca a câmera<br>
-    <b>Câmera atrás da bola</b>: mova o mouse para mirar (o clique prende o mouse; <b>Esc</b> solta) · <b>↑ ↓</b> altura<br>
+    <b>Câmera atrás da bola</b>: clique para prender o mouse e girar 360° (<b>Esc</b> solta) · <b>↑ ↓</b> altura<br>
     <b>M</b> mira assistida/realista · <b>Bola 8</b>: clique numa caçapa · <b>H</b> oculta
   </div>
   <div class="btns">
@@ -1079,10 +1088,12 @@ function pocketAt(e) {
 // Captura do mouse (pointer lock) na câmera atrás da bola: mira sem esbarrar na borda da tela.
 const isLocked = () => document.pointerLockElement === canvas;
 // Se o navegador recusar prender o mouse duas vezes seguidas (ex.: painel embutido), a mira passa a seguir o mouse solto.
-let lockFails = 0, lockPending = false, lockWarned = false;
+let lockFails = 0, lockPending = false, lockWarned = false, lockRaw = false;
 const lockFallback = () => lockFails >= 2;
-function lockRefused() {
-  if (!lockPending) return;   // a recusa chega pela promessa e pelo evento; conta uma vez
+function lockRefused(err) {
+  if (err) console.warn('Prender o mouse foi recusado:', err && (err.name || err.type), err && err.message || '');
+  // a recusa chega pela promessa e pelo evento: conta uma vez; recusa do modo bruto não conta (o modo normal ainda vai ser tentado)
+  if (!lockPending || lockRaw) return;
   lockPending = false;
   lockFails++;
   if (lockFallback()) {
@@ -1093,11 +1104,17 @@ function lockRefused() {
 function lockPointer() {
   if (isLocked() || !keepLock()) return;
   lockPending = true;
-  const plain = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(lockRefused); } catch { lockRefused(); } };
+  const plain = () => {
+    lockRaw = false;
+    try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(lockRefused); } catch (e) { lockRefused(e); }
+  };
   try {
     // movimento bruto do mouse (sem a aceleração do sistema), quando o navegador suporta
+    lockRaw = true;
     const p = canvas.requestPointerLock({ unadjustedMovement: true });
-    if (p && p.catch) p.catch(err => (err && err.name === 'NotSupportedError') ? plain() : lockRefused());
+    // se o modo bruto for recusado por qualquer motivo, tenta de novo no modo normal antes de desistir
+    if (p && p.catch) p.catch(err => { console.warn('Movimento bruto indisponível:', err && err.name); plain(); });
+    else lockRaw = false;   // navegador antigo (sem promessa): não haverá segunda tentativa
   } catch { plain(); }
 }
 document.addEventListener('pointerlockerror', lockRefused);
@@ -1106,6 +1123,22 @@ function unlockPointer() { if (isLocked()) document.exitPointerLock(); }
 const keepLock = () => camMode === 2 && !remoteTurn()
   && (state === 'aiming' || state === 'charging' || state === 'shooting' || state === 'rolling')
   && !(state === 'aiming' && onEight() && calledPocket === null);
+// Aviso central (estilo jogo de tiro): o clique nele só prende o mouse, sem tacar.
+const lockHint = $('lockHint');
+const showLockHint = () => camMode === 2 && !remoteTurn() && state === 'aiming' && !isLocked() && !lockFallback()
+  && !(onEight() && calledPocket === null);
+lockHint.addEventListener('pointerdown', e => { e.preventDefault(); initAudio(); lockPointer(); });
+lockHint.addEventListener('contextmenu', e => e.preventDefault());
+// Sem como prender o mouse: encostar o cursor na borda esquerda/direita continua girando o taco.
+let ptrX = null;
+canvas.addEventListener('pointerleave', () => { ptrX = null; });
+function edgeTurn(dt) {
+  if (camMode !== 2 || !lockFallback() || isLocked() || remoteTurn() || state !== 'aiming' || ptrX === null) return;
+  const edge = 48;
+  if (ptrX < edge) aim -= 1.8 * (1 - ptrX / edge) * dt;
+  else if (ptrX > innerWidth - edge) aim += 1.8 * (1 - (innerWidth - ptrX) / edge) * dt;
+}
+
 document.addEventListener('pointerlockchange', () => {
   if (isLocked()) { lockPending = false; lockFails = 0; }
   else if (state === 'charging' && chargeSrc === 'mouse') cancelCharge();
@@ -1115,6 +1148,7 @@ document.addEventListener('pointerlockchange', () => {
 canvas.addEventListener('pointermove', e => {
   // botão direito apertado durante a força (clique "encadeado") cancela a tacada
   if (state === 'charging' && (e.buttons & 2)) { cancelCharge(); return; }
+  ptrX = e.clientX;
   if (camMode === 2) {
     const own = !remoteTurn() && state === 'aiming';
     const sens = e.shiftKey ? 0.0005 : 0.0025;
@@ -1145,6 +1179,7 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
   initAudio();
+  if (camMode === 2 && e.button === 2 && !remoteTurn()) lockPointer();   // botão direito também prende o mouse
   if (e.button !== 0 || remoteTurn()) return;
   if (state === 'placing') { movePlacement(e); tryPlace(); return; }
   if (state !== 'aiming') return;
@@ -1280,6 +1315,9 @@ function frame(now) {
     netSend({ t: 'aim', aim, pull, power, sx: spin.x, sy: spin.y, st: state, cx: cue.x, cz: cue.z, ok: placeValid, called: calledPocket });
   }
   if (isLocked() && !keepLock()) unlockPointer();
+  const hint = showLockHint();
+  if (lockHint.hidden === hint) lockHint.hidden = !hint;
+  edgeTurn(dt);
   updateBallsVisual(dt);
   updateCue();
   updateGuide();
