@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sinuca 3D</title>
+<style>
+  :root {
+    --bg: #0a0d0c;
+    --panel: rgba(12, 16, 14, .74);
+    --line: rgba(255, 255, 255, .13);
+    --text: #eef2ee;
+    --muted: #9fb0a6;
+    --accent: #e9c46a;
+    --danger: #e76f51;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none; }
+  canvas { display: block; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 15px; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .players { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; }
+  .player { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px;
+    min-width: 230px; backdrop-filter: blur(6px); transition: border-color .2s, box-shadow .2s; }
+  .player.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .player .name { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; gap: 10px; }
+  .player .group { color: var(--muted); font-weight: 500; font-size: 12px; align-self: center; }
+  .player .balls { display: flex; gap: 4px; margin-top: 6px; min-height: 18px; }
+  .mini { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+    box-shadow: inset -2px -2px 3px rgba(0,0,0,.35); }
+  .mini span { width: 10px; height: 10px; border-radius: 50%; background: #f6f1e4; color: #111; font-size: 7px;
+    font-weight: 700; display: grid; place-items: center; line-height: 1; }
+  .mini.out { opacity: .18; }
+  #status { position: absolute; top: 86px; left: 50%; transform: translateX(-50%); font-size: 13px; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; white-space: nowrap; }
+  #msg { position: absolute; top: 124px; left: 50%; transform: translateX(-50%); background: var(--panel);
+    border: 1px solid var(--accent); padding: 8px 16px; border-radius: 8px; font-size: 14px; opacity: 0;
+    transition: opacity .25s; white-space: nowrap; }
+  #msg.show { opacity: 1; }
+  #msg.foul { border-color: var(--danger); }
+  .bottom { position: absolute; bottom: 14px; right: 14px; display: flex; gap: 18px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; }
+  .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .pw { display: flex; flex-direction: column; gap: 6px; }
+  .power { width: 240px; height: 14px; border-radius: 7px; background: rgba(255,255,255,.06); border: 1px solid var(--line); overflow: hidden; }
+  .power > div { height: 100%; width: 0; background: linear-gradient(90deg, #6ab04c, #e9c46a, #e76f51); }
+  .spinwrap { display: flex; align-items: center; gap: 10px; }
+  #spin { width: 64px; height: 64px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #dcdcdc 60%, #a4a4a4);
+    position: relative; pointer-events: auto; cursor: crosshair; touch-action: none; }
+  #spin::after { content: ""; position: absolute; inset: 20%; border-radius: 50%; border: 1px dashed rgba(0,0,0,.18); }
+  #spin .dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #d33; left: calc(50% - 5px); top: calc(50% - 5px);
+    box-shadow: 0 0 0 2px rgba(255,255,255,.6); pointer-events: none; }
+  #spinName { font-size: 13px; min-width: 120px; }
+  .help { position: absolute; left: 14px; bottom: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 12px; font-size: 12px; color: var(--muted); line-height: 1.65; max-width: 330px; }
+  .help b { color: var(--text); font-weight: 600; }
+  .help.hidden { display: none; }
+  .btns { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; pointer-events: auto; }
+  #netBadge { font-size: 12px; color: #9be38f; background: var(--panel); border: 1px solid rgba(155,227,143,.4); border-radius: 8px; padding: 5px 10px; text-align: center; }
+  .modal { position: absolute; inset: 0; display: none; place-items: center; background: rgba(0,0,0,.55); pointer-events: auto; }
+  .modal.show { display: grid; }
+  .card.net { background: #111814; border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; width: min(440px, calc(100vw - 32px)); }
+  .card.net h3 { margin: 0 0 6px; font-size: 18px; }
+  .muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .netrow { display: flex; gap: 8px; align-items: center; margin: 12px 0 6px; font-size: 14px; }
+  .netrow.end { justify-content: flex-end; margin-top: 16px; }
+  .sep { text-align: center; color: var(--muted); font-size: 12px; margin: 14px 0 2px; }
+  .code { font-size: 20px; letter-spacing: .18em; color: var(--accent); }
+  .err { color: var(--danger); font-size: 13px; margin-top: 6px; min-height: 1em; }
+  button.primary { border-color: var(--accent); }
+  input { background: rgba(255,255,255,.06); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 7px 10px;
+    font: inherit; font-size: 15px; text-transform: uppercase; letter-spacing: .18em; width: 150px; user-select: text; }
+  input:focus { outline: none; border-color: var(--accent); }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px;
+    font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  #over { position: absolute; inset: 0; display: none; place-items: center; background: rgba(0,0,0,.5); pointer-events: auto; }
+  #over.show { display: grid; }
+  #over .card { background: #111814; border: 1px solid var(--line); border-radius: 14px; padding: 24px 32px; text-align: center; }
+  #over h2 { margin: 0 0 6px; font-size: 26px; }
+  #over p { margin: 0 0 16px; color: var(--muted); }
+  @media (max-width: 900px) {
+    .help { display: none; }
+    .player { min-width: 0; }
+    .power { width: 140px; }
+  }
+</style>
+</head>
+<body>
+<div id="loading">Carregando…</div>
+<div id="hud">
+  <div class="players">
+    <div class="player" id="p0"><div class="name"><span>Jogador 1</span><span class="group"></span></div><div class="balls"></div></div>
+    <div class="player" id="p1"><div class="name"><span>Jogador 2</span><span class="group"></span></div><div class="balls"></div></div>
+  </div>
+  <div id="status"></div>
+  <div id="msg"></div>
+  <div class="bottom">
+    <div class="pw"><span class="lbl">Força</span><div class="power"><div id="powerFill"></div></div></div>
+    <div class="spinwrap">
+      <div id="spin" title="Clique para escolher onde o taco bate na branca (duplo clique centraliza)"><div class="dot" id="spinDot"></div></div>
+      <div><div class="lbl">Efeito</div><div id="spinName">Centro</div></div>
+    </div>
+  </div>
+  <div class="help" id="help">
+    <b>Mouse</b> mira · <b>segure o clique</b> carrega a força · <b>solte</b> taca<br>
+    <b>Clique direito</b> ou <b>Esc</b> durante a força cancela a tacada<br>
+    <b>← →</b> ajuste fino (<b>Shift</b> = mais fino) · <b>Espaço</b> também taca<br>
+    <b>Efeito</b>: clique na bola branca ao lado ou <b>W A S D</b> (<b>X</b> centraliza)<br>
+    <b>Botão direito</b> gira a câmera · <b>roda</b> zoom · <b>C</b> troca a câmera<br>
+    <b>Câmera atrás da bola</b>: arraste com o botão direito para mirar<br>
+    <b>M</b> mira assistida/realista · <b>Bola 8</b>: clique numa caçapa · <b>H</b> oculta
+  </div>
+  <div class="btns">
+    <button id="btnOnline">Jogar online</button>
+    <button id="btnAssist">Mira: assistida</button>
+    <button id="btnCam">Câmera: livre</button>
+    <button id="btnNew">Nova partida</button>
+    <div id="netBadge" hidden></div>
+  </div>
+  <div id="netPanel" class="modal">
+    <div class="card net">
+      <h3>Jogar online com um amigo</h3>
+      <p class="muted">Conexão direta entre os dois navegadores. Cada um abre o jogo no próprio computador; um cria a sala e o outro entra com o código.</p>
+      <div class="netrow"><button id="btnHost" class="primary">Criar sala</button></div>
+      <div id="hostInfo" hidden>
+        <div class="netrow">Código da sala: <b id="roomCode" class="code"></b><button id="btnCopy">Copiar</button></div>
+        <div class="muted" id="hostStatus"></div>
+      </div>
+      <div class="sep">ou</div>
+      <div class="netrow"><input id="joinCode" placeholder="CÓDIGO" maxlength="6" autocomplete="off" spellcheck="false"><button id="btnJoin" class="primary">Entrar na sala</button></div>
+      <div class="muted" id="joinStatus"></div>
+      <div class="err" id="netErr"></div>
+      <div class="netrow end"><button id="btnNetClose">Fechar</button></div>
+    </div>
+  </div>
+  <div id="over"><div class="card"><h2 id="overTitle"></h2><p id="overText"></p><button id="btnAgain">Jogar novamente</button></div></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+window.__sinucaOk = true;
+document.getElementById('loading').remove();
+
+const V2 = THREE.Vector2, V3 = THREE.Vector3;
+const clamp = THREE.MathUtils.clamp;
+
+// ---------------- Dimensões (metros) ----------------
+const HL = 1.27, HW = 0.635, R = 0.028575;          // meia-largura/comprimento da área de jogo e raio da bola
+const CW = 0.05, FW = 0.13, RAIL_H = 0.05, CUSH_H = 0.04;
+const CN = 0.085, SN = 0.062, SJ = 0.07;           // boca das caçapas (canto e meio)
+const X0 = HL + CW, Z0 = HW + CW;
+const FOOT_X = HL / 2, HEAD_X = -HL / 2;
+const FLOOR_Y = -0.78;
+
+// ---------------- Física ----------------
+const STEP = 1 / 600, G = 9.81;
+const MU_S = 0.2;        // atrito de deslizamento bola/pano
+const MU_R = 0.014;      // resistência ao rolamento
+const DRAG = 0.05;       // amortecimento extra proporcional à velocidade
+const WY_DEC = 10;       // perda do efeito lateral (rad/s²)
+const MU_C = 0.2;        // atrito bola/tabela
+const BALL_E = 0.94, CUSH_E = 0.8, STOP_V = 0.005;
+const MIN_SPEED = 0.25, MAX_SPEED = 7.0, SPIN_MAX = 0.5;
+
+const COLORS = { 1: '#f2b705', 2: '#1d4fbf', 3: '#d62828', 4: '#5b2a86', 5: '#f77f00', 6: '#137547', 7: '#7d1d1d', 8: '#111111' };
+const IVORY = '#f6f1e4';
+
+// ---------------- Renderizador, cena, câmera ----------------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0d0c);
+scene.fog = new THREE.Fog(0x0a0d0c, 5, 13);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(45, innerHeight > 0 ? innerWidth / innerHeight : 1.6, 0.01, 40);
+camera.position.set(0, 1.85, 2.0);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.12;
+controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.minDistance = 0.35;
+controls.maxDistance = 6;
+controls.maxPolarAngle = Math.PI * 0.48;
+controls.target.set(0, -0.05, 0);
+
+scene.add(new THREE.HemisphereLight(0xfff4e6, 0x1b130d, 0.45));
+for (const x of [-0.62, 0.62]) {
+  const s = new THREE.SpotLight(0xfff0d6, 6, 0, Math.PI / 3, 0.6, 2);
+  s.position.set(x, 1.45, 0);
+  s.target.position.set(x, 0, 0);
+  s.castShadow = true;
+  s.shadow.mapSize.set(1024, 1024);
+  s.shadow.bias = -0.0003;
+  s.shadow.normalBias = 0.01;
+  s.shadow.camera.near = 0.4;
+  s.shadow.camera.far = 3.2;
+  scene.add(s, s.target);
+}
+
+// ---------------- Mesa ----------------
+const POCKETS = [];
+for (const sz of [-1, 1]) for (const sx of [-1, 1]) POCKETS.push({ x: sx * (HL + 0.04), z: sz * (HW + 0.04), r: 0.075, cap: 0.066, sx, sz });
+for (const sz of [-1, 1]) POCKETS.push({ x: 0, z: sz * (HW + 0.06), r: 0.07, cap: 0.062, sx: 0, sz });
+const findPocket = (sx, sz) => POCKETS.find(p => p.sx === sx && p.sz === sz);
+
+// Contorno interno da mesa com os recortes das caçapas.
+// outward=true contorna as caçapas por fora (furo da madeira); false, por dentro (borda do pano).
+function boundary(outward) {
+  const order = [[0, -1], [1, -1], [1, 1], [0, 1], [-1, 1], [-1, -1]];
+  const pts = [];
+  for (const [sx, sz] of order) {
+    const p = findPocket(sx, sz);
+    let a, b;
+    if (sx === 0) {
+      const d = Math.sqrt(p.r * p.r - (Z0 - Math.abs(p.z)) ** 2);
+      a = { x: sz * d, z: sz * Z0 }; b = { x: -sz * d, z: sz * Z0 };
+    } else {
+      const d = Math.sqrt(p.r * p.r - (X0 - Math.abs(p.x)) ** 2);
+      const H = { x: p.x - sx * d, z: sz * Z0 }, Vp = { x: sx * X0, z: p.z - sz * d };
+      if (sx * sz < 0) { a = H; b = Vp; } else { a = Vp; b = H; }
+    }
+    const a1 = Math.atan2(a.z - p.z, a.x - p.x);
+    let a2 = Math.atan2(b.z - p.z, b.x - p.x);
+    if (outward) { while (a2 <= a1) a2 += Math.PI * 2; } else { while (a2 >= a1) a2 -= Math.PI * 2; }
+    const N = 18;
+    for (let i = 0; i <= N; i++) {
+      const t = a1 + (a2 - a1) * i / N;
+      pts.push(new V2(p.x + Math.cos(t) * p.r, -(p.z + Math.sin(t) * p.r)));
+    }
+  }
+  return pts;
+}
+
+// Tabelas (polilinhas: mandíbula, nariz, nariz, mandíbula)
+const RAILS = [];
+for (const sz of [-1, 1]) for (const sx of [-1, 1]) {
+  RAILS.push([{ x: sx * SJ, z: sz * Z0 }, { x: sx * SN, z: sz * HW }, { x: sx * (HL - CN), z: sz * HW }, { x: sx * (HL - CN + CW), z: sz * Z0 }]);
+}
+for (const sx of [-1, 1]) {
+  RAILS.push([{ x: sx * X0, z: -(HW - CN + CW) }, { x: sx * HL, z: -(HW - CN) }, { x: sx * HL, z: HW - CN }, { x: sx * X0, z: HW - CN + CW }]);
+}
+const SEGS = [];
+for (const r of RAILS) for (let i = 0; i < r.length - 1; i++) {
+  const a = r[i], b = r[i + 1];
+  SEGS.push({ ax: a.x, az: a.z, ex: b.x - a.x, ez: b.z - a.z, len2: (b.x - a.x) ** 2 + (b.z - a.z) ** 2 });
+}
+
+function feltTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), img = g.createImageData(256, 256);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 215 + Math.random() * 40;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const felt = feltTexture();
+const clothMat = new THREE.MeshStandardMaterial({ color: 0x0f6a3c, roughness: 0.92, map: felt, envMapIntensity: 0.25 });
+const cushMat = new THREE.MeshStandardMaterial({ color: 0x0c5d34, roughness: 0.85, map: felt, envMapIntensity: 0.25 });
+const woodMat = new THREE.MeshPhysicalMaterial({ color: 0x4a2410, roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.18, envMapIntensity: 0.6 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 1, side: THREE.DoubleSide });
+const metalMat = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.35, metalness: 0.9 });
+
+function extrude(shape, depth, opts = {}) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 8, ...opts });
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+
+const table = new THREE.Group();
+scene.add(table);
+
+const cloth = new THREE.Mesh(extrude(new THREE.Shape(boundary(false)), 0.03), clothMat);
+cloth.position.y = -0.03; cloth.receiveShadow = true; table.add(cloth);
+
+const OX = X0 + FW, OZ = Z0 + FW;
+const frameShape = new THREE.Shape([new V2(-OX, -OZ), new V2(OX, -OZ), new V2(OX, OZ), new V2(-OX, OZ)]);
+frameShape.holes.push(new THREE.Path(boundary(true)));
+const railWood = new THREE.Mesh(extrude(frameShape, RAIL_H - 0.01, { bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 3 }), woodMat);
+railWood.castShadow = true; railWood.receiveShadow = true; table.add(railWood);
+
+for (const r of RAILS) {
+  const m = new THREE.Mesh(extrude(new THREE.Shape(r.map(p => new V2(p.x, -p.z))), CUSH_H), cushMat);
+  m.castShadow = true; m.receiveShadow = true; table.add(m);
+}
+
+for (const p of POCKETS) {
+  const bag = new THREE.Mesh(new THREE.CylinderGeometry(p.r - 0.002, p.r - 0.01, 0.22, 28, 1, true), darkMat);
+  bag.position.set(p.x, -0.11, p.z); table.add(bag);
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(p.r, 28), darkMat);
+  bottom.rotation.x = -Math.PI / 2; bottom.position.set(p.x, -0.2, p.z); table.add(bottom);
+}
+
+// saia, base e pés
+for (const sz of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(2 * OX, 0.19, 0.05), woodMat); m.position.set(0, -0.105, sz * (OZ - 0.025)); m.castShadow = true; table.add(m); }
+for (const sx of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.19, 2 * OZ), woodMat); m.position.set(sx * (OX - 0.025), -0.105, 0); m.castShadow = true; table.add(m); }
+{ const m = new THREE.Mesh(new THREE.BoxGeometry(2 * OX, 0.04, 2 * OZ), woodMat); m.position.y = -0.22; m.castShadow = true; table.add(m); }
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  const h = -0.24 - FLOOR_Y;
+  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, h, 0.14), woodMat);
+  leg.position.set(sx * (OX - 0.18), -0.24 - h / 2, sz * (OZ - 0.16)); leg.castShadow = true; table.add(leg);
+}
+
+// marcações (diamantes)
+const diaGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.002, 16);
+const diaMat = new THREE.MeshStandardMaterial({ color: 0xf3ead2, roughness: 0.3 });
+for (let i = 1; i < 8; i++) if (i !== 4) for (const sz of [-1, 1]) {
+  const m = new THREE.Mesh(diaGeo, diaMat); m.position.set(-HL + i * HL / 4, RAIL_H + 0.001, sz * (Z0 + FW / 2)); table.add(m);
+}
+for (let j = 1; j < 4; j++) for (const sx of [-1, 1]) {
+  const m = new THREE.Mesh(diaGeo, diaMat); m.position.set(sx * (X0 + FW / 2), RAIL_H + 0.001, -HW + j * HW / 2); table.add(m);
+}
+
+// linha de saída
+const headLine = new THREE.Mesh(new THREE.PlaneGeometry(0.004, 2 * HW), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3 }));
+headLine.rotation.x = -Math.PI / 2; headLine.position.set(HEAD_X, 0.0015, 0); scene.add(headLine);
+
+// chão
+const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshStandardMaterial({ color: 0x2b1f18, roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR_Y; floor.receiveShadow = true; scene.add(floor);
+
+// luminária
+const lamp = new THREE.Group();
+{
+  const shade = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.09, 0.34), new THREE.MeshStandardMaterial({ color: 0x0f3324, roughness: 0.4, metalness: 0.6 }));
+  shade.position.y = 1.5; lamp.add(shade);
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 0.28), new THREE.MeshBasicMaterial({ color: 0xfff1d0 }));
+  glow.rotation.x = Math.PI / 2; glow.position.y = 1.454; lamp.add(glow);
+  for (const x of [-0.7, 0.7]) { const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 2), metalMat); rod.position.set(x, 2.55, 0); lamp.add(rod); }
+}
+scene.add(lamp);
+
+// marcadores de caçapa (para cantar a 8)
+const pocketMarks = POCKETS.map(p => {
+  const m = new THREE.Mesh(new THREE.RingGeometry(p.r + 0.004, p.r + 0.018, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.set(p.x, RAIL_H + 0.003, p.z); m.visible = false; scene.add(m);
+  return m;
+});
+
+// ---------------- Bolas ----------------
+function ballTexture(n) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = IVORY; g.fillRect(0, 0, 512, 256);
+  if (n >= 1 && n <= 8) { g.fillStyle = COLORS[n]; g.fillRect(0, 0, 512, 256); }
+  else if (n > 8) { g.fillStyle = COLORS[n - 8]; g.fillRect(0, 70, 512, 116); }
+  if (n === 0) {
+    g.fillStyle = '#c62828';
+    for (const x of [128, 384]) { g.beginPath(); g.arc(x, 128, 9, 0, Math.PI * 2); g.fill(); }
+  } else {
+    for (const x of [128, 384]) {
+      g.fillStyle = IVORY; g.beginPath(); g.arc(x, 128, 34, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#111'; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(n), x, 131);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+const ballGeo = new THREE.SphereGeometry(R, 32, 20);
+const balls = [];
+for (let n = 0; n <= 15; n++) {
+  const mat = new THREE.MeshPhysicalMaterial({ map: ballTexture(n), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 0.8, transparent: n === 0 });
+  const mesh = new THREE.Mesh(ballGeo, mat);
+  mesh.castShadow = true; scene.add(mesh);
+  balls.push({ n, mesh, x: 0, z: 0, vx: 0, vz: 0, wx: 0, wy: 0, wz: 0, onTable: true, fall: null });
+}
+const cue = balls[0];
+
+// ---------------- Taco ----------------
+const cueYaw = new THREE.Group(), cuePitch = new THREE.Group(), stick = new THREE.Group();
+cueYaw.add(cuePitch); cuePitch.add(stick); scene.add(cueYaw);
+function cuePart(x0, x1, r0, r1, color, rough = 0.45) {
+  const g = new THREE.CylinderGeometry(r1, r0, x1 - x0, 24);
+  g.rotateZ(-Math.PI / 2); g.translate((x0 + x1) / 2, 0, 0);
+  const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ color, roughness: rough, clearcoat: 0.5, envMapIntensity: 0.7 }));
+  m.castShadow = true; stick.add(m);
+}
+cuePart(0, 0.012, 0.0061, 0.0062, 0x2f5fc4, 0.9);
+cuePart(0.012, 0.032, 0.0062, 0.0064, 0xf4f1ea, 0.3);
+cuePart(0.032, 0.74, 0.0064, 0.0098, 0xe6c992, 0.4);
+cuePart(0.74, 0.76, 0.0099, 0.0101, 0xc9ccd2, 0.2);
+cuePart(0.76, 1.02, 0.0101, 0.0118, 0x3b1a0c, 0.35);
+cuePart(1.02, 1.26, 0.0119, 0.0133, 0x151515, 0.8);
+cuePart(1.26, 1.46, 0.0134, 0.0145, 0x3b1a0c, 0.35);
+
+// ---------------- Linhas de mira ----------------
+function mkLine(color, opacity) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+  l.frustumCulled = false; l.renderOrder = 2; scene.add(l);
+  return l;
+}
+function setLine(l, x1, z1, x2, z2) {
+  const a = l.geometry.attributes.position.array;
+  a[0] = x1; a[1] = R; a[2] = z1; a[3] = x2; a[4] = R; a[5] = z2;
+  l.geometry.attributes.position.needsUpdate = true;
+}
+const aimLine = mkLine(0xffffff, 0.6), objLine = mkLine(0xffe08a, 0.85), cueLine = mkLine(0x9fd8ff, 0.8);
+const ghostPts = [];
+for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; ghostPts.push(new V3(Math.cos(a) * R, 0, Math.sin(a) * R)); }
+const ghostMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false });
+const ghost = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ghostPts), ghostMat);
+scene.add(ghost);
+
+// ---------------- Som ----------------
+let actx = null, noiseBuf = null;
+const lastSfx = {};
+function initAudio() {
+  if (actx) return;
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const len = (actx.sampleRate * 0.08) | 0;
+    noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+  } catch (e) { actx = null; }
+}
+const SFX = { ball: [3200, 2.5, 0.9, 1], cush: [350, 1.2, 0.8, 1], pocket: [180, 1, 1, 0.4], cue: [1600, 1.5, 0.6, 1] };
+function sfx(kind, vol) {
+  if (!actx || vol < 0.02) return;
+  const now = actx.currentTime;
+  if (lastSfx[kind] && now - lastSfx[kind] < 0.012) return;
+  lastSfx[kind] = now;
+  const [freq, q, gain, rate] = SFX[kind];
+  const src = actx.createBufferSource(); src.buffer = noiseBuf; src.playbackRate.value = rate;
+  const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+  const g = actx.createGain(); g.gain.value = Math.min(1, vol) * gain;
+  src.connect(f).connect(g).connect(actx.destination);
+  src.start(now);
+}
+
+// ---------------- Estado do jogo ----------------
+// Sinuca brasileira de maiores e menores: menores = 1 a 7, maiores = 9 a 15, a 8 por último e cantada.
+const typeOf = n => n === 0 ? 'branca' : n === 8 ? 'oito' : n < 8 ? 'menores' : 'maiores';
+const groupLabel = g => g === 'menores' ? 'Menores (1–7)' : 'Maiores (9–15)';
+const remaining = g => balls.filter(b => b.onTable && typeOf(b.n) === g).length;
+
+let state = 'placing';      // placing | aiming | charging | shooting | rolling | over
+let turn = 0, groups = [null, null], isBreak = true, kitchen = true, placeValid = true;
+let aim = 0, power = 0, chargeT = 0, chargeSrc = null, pull = 0.015, strikeT = 0, strikeFrom = 0, shotPower = 0;
+let shot = null, stillFrames = 0, calledPocket = null;
+const spin = { x: 0, y: 0 };
+let cueCamDist = 0.95, cueCamH = 0.3;     // câmera atrás da bola (arraste com o botão direito / roda)
+let assist = true;                        // mira assistida (linhas) ou realista (só o taco)
+try { assist = localStorage.getItem('sinuca.mira') !== 'realista'; } catch { /* sem armazenamento */ }
+
+// Online (P2P): me = índice do jogador local; quem taca é a autoridade da tacada e envia o estado final.
+let online = false, me = 0, peer = null, conn = null;
+let remoteRolling = false, pendingSync = null, pendingAt = 0, netPull = 0.015, netPower = 0, lastSend = 0;
+const remoteTurn = () => online && turn !== me;
+
+const onEight = () => { const g = groups[turn]; return !!g && remaining(g) === 0; };
+
+function isLegalTarget(n) {
+  const g = groups[turn];
+  if (!g) return n !== 8 || isBreak;
+  return remaining(g) > 0 ? typeOf(n) === g : n === 8;
+}
+
+function rackPositions() {
+  const pos = [], dx = R * Math.sqrt(3) * 1.002, dz = R * 2 * 1.002;
+  for (let row = 0; row < 5; row++) for (let k = 0; k <= row; k++) pos.push({ x: FOOT_X + row * dx, z: (k - row / 2) * dz });
+  return pos;
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function resetBalls() {
+  const pos = rackPositions();
+  const menores = shuffle([2, 3, 4, 5, 6, 7]), maiores = shuffle([9, 10, 11, 12, 13, 14, 15]);
+  const order = new Array(15);
+  order[0] = 1; order[4] = 8;
+  const cm = menores.pop(), cM = maiores.pop();
+  if (Math.random() < 0.5) { order[10] = cm; order[14] = cM; } else { order[10] = cM; order[14] = cm; }
+  const rest = shuffle([...menores, ...maiores]);
+  for (let i = 0; i < 15; i++) if (order[i] === undefined) order[i] = rest.pop();
+  for (const b of balls) {
+    b.vx = b.vz = b.wx = b.wy = b.wz = 0; b.onTable = true; b.fall = null;
+    b.mesh.quaternion.setFromEuler(new THREE.Euler(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
+  }
+  for (let i = 0; i < 15; i++) { const b = balls[order[i]]; b.x = pos[i].x; b.z = pos[i].z; }
+  cue.x = HEAD_X; cue.z = 0;
+  for (const b of balls) b.mesh.position.set(b.x, R, b.z);
+}
+
+function respot(b) {
+  let x = FOOT_X;
+  const busy = xx => balls.some(o => o !== b && o.onTable && Math.hypot(o.x - xx, o.z) < 2 * R + 0.001);
+  while (busy(x) && x < HL - R) x += 0.004;
+  if (busy(x)) { x = FOOT_X; while (busy(x) && x > -HL + R) x -= 0.004; }
+  b.x = x; b.z = 0; b.vx = b.vz = b.wx = b.wy = b.wz = 0; b.onTable = true; b.fall = null;
+  b.mesh.position.set(x, R, 0);
+}
+
+// ---------------- Física ----------------
+function nearestPocket(b) {
+  let best = POCKETS[0], bd = Infinity;
+  for (const p of POCKETS) { const d = (b.x - p.x) ** 2 + (b.z - p.z) ** 2; if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+
+function sinkBall(b, p) {
+  b.onTable = false; b.vx = b.vz = 0;
+  const a = Math.random() * Math.PI * 2, r = Math.random() * 0.03;
+  b.fall = { t: 0, x0: b.x, z0: b.z, tx: p.x + Math.cos(a) * r, tz: p.z + Math.sin(a) * r, done: false };
+  if (shot) shot.pocketed.push({ n: b.n, p: POCKETS.indexOf(p) });
+  sfx('pocket', 0.9);
+}
+
+function physicsStep(h) {
+  // movimento + atrito com o pano (deslizamento -> rolamento)
+  for (const b of balls) {
+    if (!b.onTable) continue;
+    const ux = b.vx + R * b.wz, uz = b.vz - R * b.wx;   // velocidade do ponto de contato com o pano
+    const us = Math.hypot(ux, uz);
+    if (us > 1e-4) {
+      const a = Math.min(MU_S * G, us / (3.5 * h));
+      const ax = -ux / us * a, az = -uz / us * a;
+      b.vx += ax * h; b.vz += az * h;
+      b.wx -= az / (0.4 * R) * h; b.wz += ax / (0.4 * R) * h;
+    } else {
+      const sp = Math.hypot(b.vx, b.vz);
+      if (sp > 0) {
+        const ns = sp - (MU_R * G + DRAG * sp) * h;
+        if (ns <= STOP_V) { b.vx = b.vz = 0; } else { b.vx *= ns / sp; b.vz *= ns / sp; }
+      }
+      b.wx = b.vz / R; b.wz = -b.vx / R;
+    }
+    if (b.wy) { const d = WY_DEC * h; b.wy = Math.abs(b.wy) <= d ? 0 : b.wy - Math.sign(b.wy) * d; }
+    b.x += b.vx * h; b.z += b.vz * h;
+  }
+
+  // bola com bola
+  for (let i = 0; i < 16; i++) {
+    const a = balls[i]; if (!a.onTable) continue;
+    for (let j = i + 1; j < 16; j++) {
+      const b = balls[j]; if (!b.onTable) continue;
+      let dx = b.x - a.x, dz = b.z - a.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= 4 * R * R) continue;
+      let d = Math.sqrt(d2);
+      if (d < 1e-9) { dx = 1; dz = 0; d = 1; }
+      const nx = dx / d, nz = dz / d, ov = (2 * R - Math.min(d, 2 * R)) / 2;
+      a.x -= nx * ov; a.z -= nz * ov; b.x += nx * ov; b.z += nz * ov;
+      const rel = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
+      if (rel <= 0) continue;
+      const jimp = rel * (1 + BALL_E) / 2;
+      a.vx -= jimp * nx; a.vz -= jimp * nz; b.vx += jimp * nx; b.vz += jimp * nz;
+      sfx('ball', rel / 2.5);
+      if (shot && shot.firstHit === null && (a === cue || b === cue)) shot.firstHit = (a === cue ? b : a).n;
+    }
+  }
+
+  // tabelas e caçapas
+  for (const b of balls) {
+    if (!b.onTable) continue;
+    if (Math.abs(b.x) < HL - R - 0.002 && Math.abs(b.z) < HW - R - 0.002) continue;
+    for (const s of SEGS) {
+      const px = b.x - s.ax, pz = b.z - s.az;
+      let t = (px * s.ex + pz * s.ez) / s.len2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const cx = s.ax + s.ex * t, cz = s.az + s.ez * t;
+      const dx = b.x - cx, dz = b.z - cz, d2 = dx * dx + dz * dz;
+      if (d2 >= R * R || d2 < 1e-12) continue;
+      const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
+      b.x = cx + nx * R; b.z = cz + nz * R;
+      const vn = b.vx * nx + b.vz * nz;
+      if (vn >= 0) continue;
+      const tx = -nz, tz = nx;
+      let vt = b.vx * tx + b.vz * tz;
+      // atrito no ponto de contato com a tabela: é aqui que o efeito lateral abre ou fecha o ângulo
+      const ut = vt + R * b.wy;
+      const dvt = -Math.sign(ut) * Math.min(Math.abs(ut) / 3.5, MU_C * (1 + CUSH_E) * -vn);
+      vt += dvt; b.wy += 2.5 * dvt / R;
+      const vnn = -vn * CUSH_E;
+      b.vx = nx * vnn + tx * vt; b.vz = nz * vnn + tz * vt;
+      sfx('cush', -vn / 2.5);
+    }
+    for (const p of POCKETS) {
+      const dx = b.x - p.x, dz = b.z - p.z;
+      if (dx * dx + dz * dz < p.cap * p.cap) { sinkBall(b, p); break; }
+    }
+    if (b.onTable && (Math.abs(b.x) > X0 || Math.abs(b.z) > Z0)) sinkBall(b, nearestPocket(b));
+  }
+}
+
+const anyMoving = () => balls.some(b =>
+  (b.onTable && (b.vx !== 0 || b.vz !== 0 || b.wx !== 0 || b.wz !== 0)) || (b.fall && !b.fall.done));
+
+// ---------------- Visual das bolas ----------------
+const _q = new THREE.Quaternion(), _axis = new V3();
+function spinMesh(b, dt) {
+  const w = Math.hypot(b.wx, b.wy, b.wz);
+  if (w < 1e-6) return;
+  _axis.set(b.wx / w, b.wy / w, b.wz / w);
+  _q.setFromAxisAngle(_axis, w * dt);
+  b.mesh.quaternion.premultiply(_q);
+}
+function updateBallsVisual(dt) {
+  for (const b of balls) {
+    const f = b.fall;
+    if (f) {
+      if (f.done) continue;
+      f.t += dt;
+      const k = Math.min(1, f.t / 0.16);
+      const y = Math.max(-0.2 + R, R - 6 * f.t * f.t);
+      spinMesh(b, dt);
+      b.mesh.position.set(f.x0 + (f.tx - f.x0) * k, y, f.z0 + (f.tz - f.z0) * k);
+      if (k >= 1 && y <= -0.2 + R) { f.done = true; b.wx = b.wy = b.wz = 0; }
+      continue;
+    }
+    if (state === 'rolling') spinMesh(b, dt);
+    b.mesh.position.set(b.x, R, b.z);
+  }
+}
+
+// ---------------- Taco e mira ----------------
+function railDist() {
+  const dx = -Math.cos(aim), dz = -Math.sin(aim);
+  let t = Infinity;
+  if (dx > 1e-6) t = Math.min(t, (HL - cue.x) / dx); else if (dx < -1e-6) t = Math.min(t, (-HL - cue.x) / dx);
+  if (dz > 1e-6) t = Math.min(t, (HW - cue.z) / dz); else if (dz < -1e-6) t = Math.min(t, (-HW - cue.z) / dz);
+  return Math.max(0.001, t);
+}
+
+function updateCue() {
+  const show = state === 'aiming' || state === 'charging' || state === 'shooting';
+  cueYaw.visible = show;
+  if (!show) return;
+  cueYaw.position.set(cue.x, R, cue.z);
+  cueYaw.rotation.y = Math.PI - aim;
+  const t = railDist();
+  cuePitch.rotation.z = Math.max(0.07, Math.atan2(CUSH_H + 0.016 - R, t), Math.atan2(RAIL_H + 0.018 - R, t + CW + 0.03));
+  stick.position.set(R + 0.004 + pull, spin.y * SPIN_MAX * R, -spin.x * SPIN_MAX * R);
+}
+
+// Simula a branca em linha reta até o contato para prever o efeito (seguida/puxada) após a batida.
+function cueAtContact(D, v0, b) {
+  let v = v0, w = -2.5 * b * v0, s = 0;
+  const dt = 0.004, mg = MU_S * G;
+  for (let i = 0; i < 5000 && s < D; i++) {
+    const u = v + w;
+    if (Math.abs(u) > 3.5 * mg * dt) { const sg = Math.sign(u); v -= sg * mg * dt; w -= sg * 2.5 * mg * dt; }
+    else { v -= (MU_R * G + DRAG * v) * dt; w = -v; }
+    if (v <= 0) return null;
+    s += v * dt;
+  }
+  return { v, w };
+}
+
+function updateGuide() {
+  const show = assist && (state === 'aiming' || state === 'charging');
+  aimLine.visible = objLine.visible = cueLine.visible = ghost.visible = show;
+  if (!show) return;
+  const dx = Math.cos(aim), dz = Math.sin(aim);
+  let tMin = Infinity, hit = null;
+  for (const b of balls) {
+    if (b === cue || !b.onTable) continue;
+    const fx = cue.x - b.x, fz = cue.z - b.z;
+    const bq = fx * dx + fz * dz, c = fx * fx + fz * fz - 4 * R * R;
+    const disc = bq * bq - c;
+    if (disc < 0) continue;
+    const t = -bq - Math.sqrt(disc);
+    if (t > 0 && t < tMin) { tMin = t; hit = b; }
+  }
+  let tw = Infinity;
+  if (dx > 1e-9) tw = (HL - R - cue.x) / dx; else if (dx < -1e-9) tw = (-HL + R - cue.x) / dx;
+  if (dz > 1e-9) tw = Math.min(tw, (HW - R - cue.z) / dz); else if (dz < -1e-9) tw = Math.min(tw, (-HW + R - cue.z) / dz);
+  if (tw < tMin) { tMin = Math.max(0, tw); hit = null; }
+  const gx = cue.x + dx * tMin, gz = cue.z + dz * tMin;
+  setLine(aimLine, cue.x, cue.z, gx, gz);
+  ghost.position.set(gx, R, gz);
+  if (!hit) { objLine.visible = cueLine.visible = false; ghostMat.color.set(0xffffff); return; }
+
+  let nx = hit.x - gx, nz = hit.z - gz;
+  const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+  setLine(objLine, hit.x, hit.z, hit.x + nx * 0.4, hit.z + nz * 0.4);
+  ghostMat.color.set(isLegalTarget(hit.n) ? 0xffffff : 0xff5a4a);
+
+  const p = state === 'charging' ? power : 0.45;
+  const st = cueAtContact(tMin, MIN_SPEED + p * (MAX_SPEED - MIN_SPEED), spin.y * SPIN_MAX);
+  if (!st) { cueLine.visible = false; return; }
+  const dot = dx * nx + dz * nz;
+  const ax = st.v * (dx - dot * nx), az = st.v * (dz - dot * nz);
+  const fx = (2.5 * ax - st.w * dx) / 3.5, fz = (2.5 * az - st.w * dz) / 3.5;   // velocidade final já rolando
+  const fl = Math.hypot(fx, fz);
+  if (fl < 0.02 * st.v + 1e-4) { cueLine.visible = false; return; }
+  const len = 0.08 + 0.3 * Math.min(1, fl / st.v);
+  setLine(cueLine, gx, gz, gx + fx / fl * len, gz + fz / fl * len);
+}
+
+// ---------------- Câmera ----------------
+let camMode = 0, camAnim = null;
+const lookT = new V3(), goalP = new V3(), goalT = new V3();
+const CAM_NAMES = ['Câmera: livre', 'Câmera: de cima', 'Câmera: atrás da bola'];
+function camPreset(m) {
+  const aspect = camera.aspect > 0 && Number.isFinite(camera.aspect) ? camera.aspect : 1.6;
+  const s = Math.max(1, 1.65 / aspect);
+  if (m === 1) return [new V3(0, 3.1 * s, 0.001), new V3(0, 0, 0)];
+  return [new V3(0, 1.85 * s, 2.0 * s), new V3(0, -0.05, 0)];
+}
+function setCamMode(m) {
+  const prev = camMode; camMode = m;
+  document.getElementById('btnCam').textContent = CAM_NAMES[m];
+  if (m === 2) {
+    controls.enabled = false; lookT.copy(controls.target); camAnim = null;
+    goalP.copy(camera.position); goalT.copy(lookT);
+    setStatus();
+    return;
+  }
+  controls.enabled = true;
+  if (prev === 2) controls.target.copy(lookT);
+  const [p, t] = camPreset(m);
+  camAnim = { p0: camera.position.clone(), p1: p, t0: controls.target.clone(), t1: t, k: 0 };
+  setStatus();
+}
+function updateCamera(dt) {
+  if (camMode === 2) {
+    const dx = Math.cos(aim), dz = Math.sin(aim);
+    if (state === 'aiming' || state === 'charging' || state === 'shooting') {
+      goalP.set(cue.x - dx * cueCamDist, cueCamH, cue.z - dz * cueCamDist);
+      goalT.set(cue.x + dx * 0.8, 0, cue.z + dz * 0.8);
+    } else if (state === 'placing' || state === 'over') {
+      const [p, t] = camPreset(0); goalP.copy(p); goalT.copy(t);
+    }
+    const k = 1 - Math.exp(-12 * dt);
+    camera.position.lerp(goalP, k); lookT.lerp(goalT, k); camera.lookAt(lookT);
+    return;
+  }
+  if (camAnim) {
+    camAnim.k = Math.min(1, camAnim.k + dt / 0.7);
+    const e = camAnim.k < 0.5 ? 2 * camAnim.k ** 2 : 1 - (-2 * camAnim.k + 2) ** 2 / 2;
+    camera.position.lerpVectors(camAnim.p0, camAnim.p1, e);
+    controls.target.lerpVectors(camAnim.t0, camAnim.t1, e);
+    if (camAnim.k >= 1) camAnim = null;
+  }
+  controls.update();
+}
+
+// ---------------- HUD ----------------
+const $ = id => document.getElementById(id);
+const msgEl = $('msg'), statusEl = $('status'), powerFill = $('powerFill'), spinDot = $('spinDot'), spinEl = $('spin');
+let flashTimer = 0;
+function flash(text, bad = false) {
+  msgEl.textContent = text;
+  msgEl.classList.toggle('foul', bad);
+  msgEl.classList.add('show');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => msgEl.classList.remove('show'), bad ? 4000 : 2600);
+}
+function mini(n, out) {
+  const d = document.createElement('div');
+  d.className = 'mini' + (out ? ' out' : '');
+  const c = COLORS[n > 8 ? n - 8 : n];
+  d.style.background = n > 8 ? `linear-gradient(${IVORY} 0 22%, ${c} 22% 78%, ${IVORY} 78%)` : c;
+  d.innerHTML = `<span>${n}</span>`;
+  return d;
+}
+function updateHUD() {
+  for (let i = 0; i < 2; i++) {
+    const el = $('p' + i), g = groups[i];
+    el.classList.toggle('active', i === turn && state !== 'over');
+    el.querySelector('.name span').textContent = `Jogador ${i + 1}${online && i === me ? ' (você)' : ''}`;
+    el.querySelector('.group').textContent = g ? groupLabel(g) : 'Mesa aberta';
+    const box = el.querySelector('.balls'); box.innerHTML = '';
+    if (!g) continue;
+    const nums = g === 'menores' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
+    for (const n of nums) box.appendChild(mini(n, !balls[n].onTable));
+    if (remaining(g) === 0) box.appendChild(mini(8, !balls[8].onTable));
+  }
+}
+function setStatus() {
+  const name = online ? (turn === me ? 'Sua vez' : `Vez do amigo (Jogador ${turn + 1})`) : `Jogador ${turn + 1}`;
+  let t;
+  if (state === 'over') t = 'Fim de jogo';
+  else if (state === 'rolling') t = 'Bolas em movimento…';
+  else if (remoteTurn()) t = state === 'placing' ? `${name}: posicionando a branca…` : `${name}: mirando…`;
+  else if (state === 'placing') t = `${name}: bola na mão — clique para posicionar a branca${kitchen ? ' atrás da linha' : ''}`;
+  else if (state === 'charging') t = 'Solte para tacar · clique direito ou Esc cancela';
+  else if (onEight() && calledPocket === null) t = `${name}: na bola 8 — cante a caçapa clicando nela`;
+  else {
+    const how = camMode === 2 ? 'arraste com o botão direito para mirar' : 'mire com o mouse';
+    t = `${name}: ${onEight() ? '8 cantada — ' : ''}${how} e segure o clique para tacar`;
+  }
+  statusEl.textContent = t;
+}
+function spinName() {
+  const p = [];
+  if (spin.y > 0.15) p.push('seguida'); else if (spin.y < -0.15) p.push('puxada');
+  if (spin.x > 0.15) p.push('direita'); else if (spin.x < -0.15) p.push('esquerda');
+  if (!p.length) return 'Centro';
+  const s = p.join(' + ');
+  return s[0].toUpperCase() + s.slice(1);
+}
+function setSpin(x, y) {
+  const l = Math.hypot(x, y);
+  if (l > 1) { x /= l; y /= l; }
+  spin.x = x; spin.y = y;
+  showSpin();
+}
+function showSpin() {
+  const x = spin.x, y = spin.y;
+  spinDot.style.left = `calc(50% + ${x * 40}% - 5px)`;
+  spinDot.style.top = `calc(50% - ${y * 40}% - 5px)`;
+  $('spinName').textContent = spinName();
+}
+function updatePocketMarks(time) {
+  const show = (state === 'aiming' || state === 'charging') && onEight();
+  pocketMarks.forEach((m, i) => {
+    m.visible = show;
+    if (!show) return;
+    const called = i === calledPocket;
+    m.material.color.set(called ? 0xe9c46a : 0xffffff);
+    m.material.opacity = called ? 0.95 : 0.25 + 0.2 * Math.sin(time * 0.005);
+  });
+}
+
+// ---------------- Fluxo de jogo ----------------
+function newGame() {
+  resetBalls();
+  turn = 0; groups = [null, null]; isBreak = true; kitchen = true; calledPocket = null;
+  state = 'placing'; placeValid = true; power = 0; aim = 0;
+  cue.mesh.material.opacity = 1; headLine.visible = true;
+  setSpin(0, 0);
+  $('over').classList.remove('show');
+  updateHUD(); setStatus();
+  flash('Saída: posicione a branca atrás da linha e clique');
+}
+
+function checkPlace() {
+  return !balls.some(b => b !== cue && b.onTable && Math.hypot(b.x - cue.x, b.z - cue.z) < 2 * R + 0.0005);
+}
+
+function startCharge(src) {
+  if (onEight() && calledPocket === null) { flash('Cante a caçapa da 8: clique na caçapa onde ela vai cair'); return; }
+  state = 'charging'; chargeT = 0; chargeSrc = src;
+  setStatus();
+}
+function cancelCharge() {
+  if (state !== 'charging') return;
+  state = 'aiming'; power = 0; pull = 0.015;
+  flash('Tacada cancelada');
+  setStatus();
+}
+function release() {
+  if (power < 0.015) { state = 'aiming'; return; }
+  shotPower = power; strikeFrom = pull; strikeT = 0; state = 'shooting';
+}
+
+function doShoot(p, fromNet = false) {
+  if (online && !fromNet) netSend({ t: 'shot', power: p, aim, sx: spin.x, sy: spin.y, cx: cue.x, cz: cue.z, called: calledPocket });
+  remoteRolling = fromNet;
+  const v = MIN_SPEED + p * (MAX_SPEED - MIN_SPEED);
+  const dx = Math.cos(aim), dz = Math.sin(aim);
+  const a = spin.x * SPIN_MAX, b = spin.y * SPIN_MAX;
+  cue.vx = dx * v; cue.vz = dz * v;
+  // taco fora do centro: rotação proporcional ao deslocamento (I = 2/5 m R²)
+  cue.wx = dz * 2.5 * v * b / R;
+  cue.wz = -dx * 2.5 * v * b / R;
+  cue.wy = 2.5 * v * a / R;
+  const g = groups[turn];
+  shot = { firstHit: null, pocketed: [], isBreak, remBefore: g ? remaining(g) : -1, called: calledPocket };
+  state = 'rolling'; stillFrames = 0; acc = 0;
+  if (camMode === 2) { goalP.set(cue.x - dx * 1.4, 1.0, cue.z - dz * 1.4); goalT.set(cue.x + dx * 0.6, 0, cue.z + dz * 0.6); }
+  sfx('cue', 0.3 + p);
+  statusEl.textContent = 'Bolas em movimento…';
+}
+
+function endShot() {
+  const p = turn, o = 1 - p, s = shot;
+  shot = null;
+  for (const b of balls) b.wy = 0;
+  const g = groups[p];
+  const nums = s.pocketed.map(e => e.n);
+  const cueIn = nums.includes(0), eight = s.pocketed.find(e => e.n === 8);
+  const objIn = nums.filter(n => n !== 0 && n !== 8);
+  let foul = null;
+  if (cueIn) foul = 'a branca caiu na caçapa';
+  else if (s.firstHit === null) foul = 'nenhuma bola foi atingida';
+  else if (g) {
+    const ok = s.remBefore > 0 ? typeOf(s.firstHit) === g : s.firstHit === 8;
+    if (!ok) foul = `a primeira bola atingida (${s.firstHit}) não era sua`;
+  } else if (!s.isBreak && s.firstHit === 8) foul = 'com a mesa aberta não pode bater primeiro na 8';
+
+  let note = '';
+  if (eight) {
+    if (s.isBreak) {
+      respot(balls[8]);
+      note = 'A 8 caiu na saída e voltou para a mesa. ';
+    } else {
+      const rightPocket = eight.p === s.called;
+      const win = g && s.remBefore === 0 && !foul && rightPocket;
+      let why;
+      if (win) why = `Jogador ${p + 1} encaçapou a 8 na caçapa cantada.`;
+      else if (!g || s.remBefore > 0) why = `Jogador ${p + 1} encaçapou a 8 antes da hora.`;
+      else if (foul) why = `Jogador ${p + 1} encaçapou a 8 com falta: ${foul}.`;
+      else why = `Jogador ${p + 1} encaçapou a 8 em caçapa diferente da cantada.`;
+      return gameOver(win ? p : o, why);
+    }
+  }
+
+  if (!g && !foul && !s.isBreak && objIn.length) {
+    const t = typeOf(objIn[0]);
+    groups[p] = t; groups[o] = t === 'menores' ? 'maiores' : 'menores';
+    note += `Jogador ${p + 1} fica com as ${t}. `;
+  }
+  const gNow = groups[p];
+  let keep = false;
+  if (!foul) keep = s.isBreak ? objIn.length > 0 : (gNow ? objIn.some(n => typeOf(n) === gNow) : false);
+  isBreak = false;
+  calledPocket = null;
+  if (!keep) turn = o;
+  if (cueIn) {
+    cue.onTable = true; cue.fall = null; cue.vx = cue.vz = cue.wx = cue.wy = cue.wz = 0;
+    cue.x = HEAD_X; cue.z = 0; cue.mesh.position.set(cue.x, R, cue.z);
+  }
+  setSpin(0, 0);
+  let text;
+  if (foul) {
+    kitchen = false; state = 'placing'; placeValid = checkPlace();
+    cue.mesh.material.opacity = placeValid ? 1 : 0.4;
+    text = `${note}Falta: ${foul}. Bola na mão para o Jogador ${turn + 1}.`;
+  } else {
+    state = 'aiming';
+    text = note + (keep ? `Jogador ${turn + 1} continua.` : `Vez do Jogador ${turn + 1}.`);
+  }
+  flash(text, !!foul);
+  headLine.visible = false;
+  updateHUD(); setStatus();
+  sendSync(text, !!foul);
+}
+
+function showOver(winner, why) {
+  $('overTitle').textContent = online ? (winner === me ? 'Você venceu!' : 'Seu amigo venceu!') : `Jogador ${winner + 1} venceu!`;
+  $('overText').textContent = why;
+  $('over').classList.add('show');
+}
+function gameOver(winner, why) {
+  state = 'over';
+  showOver(winner, why);
+  updateHUD(); setStatus();
+  sendSync('', false, false, { winner, why });
+}
+
+function requestNewGame(ask = true) {
+  if (!online) return newGame();
+  if (ask && state !== 'over' && !confirm('Começar uma nova partida para os dois jogadores?')) return;
+  if (me === 0) { newGame(); sendSync('Nova partida', false, true); }
+  else netSend({ t: 'new' });
+}
+
+// ---------------- Entrada ----------------
+const raycaster = new THREE.Raycaster(), ndc = new V2(), tablePlane = new THREE.Plane(new V3(0, 1, 0), -R);
+function tablePoint(e) {
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const p = new V3();
+  return raycaster.ray.intersectPlane(tablePlane, p) ? p : null;
+}
+function movePlacement(e) {
+  const p = tablePoint(e);
+  if (!p) return;
+  cue.x = clamp(p.x, -HL + R, kitchen ? HEAD_X : HL - R);
+  cue.z = clamp(p.z, -HW + R, HW - R);
+  placeValid = checkPlace();
+  cue.mesh.material.opacity = placeValid ? 1 : 0.4;
+}
+function tryPlace() {
+  if (!placeValid) { flash('Lugar ocupado: escolha outro ponto para a branca', true); return; }
+  state = 'aiming';
+  cue.mesh.material.opacity = 1;
+  headLine.visible = false;
+  if (isBreak) aim = Math.atan2(-cue.z, FOOT_X - cue.x);
+  setStatus();
+}
+function pocketAt(e) {
+  const p = tablePoint(e);
+  if (!p) return -1;
+  let best = -1, bd = 0.11;
+  POCKETS.forEach((q, i) => { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+
+canvas.addEventListener('pointermove', e => {
+  // botão direito apertado durante a força (clique "encadeado") cancela a tacada
+  if (state === 'charging' && (e.buttons & 2)) { cancelCharge(); return; }
+  // câmera atrás da bola: arrastar com o botão direito gira a mira em volta da branca e sobe/desce a câmera
+  if (camMode === 2 && (e.buttons & 2)) {
+    cueCamH = clamp(cueCamH - e.movementY * 0.002, 0.06, 1.3);
+    if (state === 'aiming' && !remoteTurn()) aim += e.movementX * (e.shiftKey ? 0.0007 : 0.0035);
+    return;
+  }
+  if (e.buttons & 6) return;   // girando/zoom da câmera livre
+  if (remoteTurn()) return;
+  if (state === 'placing') movePlacement(e);
+  else if (state === 'aiming' && camMode !== 2) {
+    const p = tablePoint(e);
+    if (p) { const dx = p.x - cue.x, dz = p.z - cue.z; if (dx * dx + dz * dz > 1e-6) aim = Math.atan2(dz, dx); }
+  }
+});
+canvas.addEventListener('mousedown', e => { if (e.button === 2 && state === 'charging') cancelCharge(); });
+canvas.addEventListener('wheel', e => {
+  if (camMode !== 2) return;
+  e.preventDefault();
+  cueCamDist = clamp(cueCamDist * Math.exp(e.deltaY * 0.001), 0.35, 2.5);
+}, { passive: false });
+canvas.addEventListener('pointerdown', e => {
+  initAudio();
+  if (e.button !== 0 || remoteTurn()) return;
+  if (state === 'placing') { movePlacement(e); tryPlace(); return; }
+  if (state !== 'aiming') return;
+  if (onEight()) {
+    const pk = pocketAt(e);
+    if (pk >= 0) { calledPocket = pk; flash('Caçapa cantada para a 8'); setStatus(); return; }
+  }
+  startCharge('mouse');
+});
+addEventListener('pointerup', e => {
+  if (e.button === 0 && state === 'charging' && chargeSrc === 'mouse') release();
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+const keys = new Set();
+addEventListener('keydown', e => {
+  if (e.target instanceof HTMLInputElement) return;   // digitando o código da sala
+  initAudio();
+  if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code);
+  switch (e.code) {
+    case 'Space': if (state === 'aiming' && !remoteTurn()) startCharge('key'); break;
+    case 'KeyC': setCamMode((camMode + 1) % 3); break;
+    case 'KeyH': $('help').classList.toggle('hidden'); break;
+    case 'KeyM': setAssist(!assist); flash(assist ? 'Mira assistida' : 'Modo realista: sem linhas de mira'); break;
+    case 'KeyX': if (!remoteTurn()) setSpin(0, 0); break;
+    case 'Escape': cancelCharge(); break;
+  }
+});
+addEventListener('keyup', e => {
+  keys.delete(e.code);
+  if (e.code === 'Space' && state === 'charging' && chargeSrc === 'key') release();
+});
+addEventListener('blur', () => { keys.clear(); if (state === 'charging') { state = 'aiming'; power = 0; } });
+
+function handleKeys(dt) {
+  if (remoteTurn()) return;
+  if (state === 'aiming') {
+    const rate = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 0.05 : 0.6;
+    if (keys.has('ArrowLeft')) aim -= rate * dt;
+    if (keys.has('ArrowRight')) aim += rate * dt;
+  }
+  if (state === 'aiming' || state === 'placing') {
+    let sx = 0, sy = 0;
+    if (keys.has('KeyW')) sy += 1;
+    if (keys.has('KeyS')) sy -= 1;
+    if (keys.has('KeyA')) sx -= 1;
+    if (keys.has('KeyD')) sx += 1;
+    if (sx || sy) setSpin(spin.x + sx * dt * 1.5, spin.y + sy * dt * 1.5);
+  }
+}
+
+function spinFromEvent(e) {
+  const r = spinEl.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * 2 - 1, y = -((e.clientY - r.top) / r.height * 2 - 1);
+  setSpin(x / 0.8, y / 0.8);
+}
+spinEl.addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  if (remoteTurn()) return;
+  try { spinEl.setPointerCapture(e.pointerId); } catch { /* ponteiro sem captura: segue sem arrastar */ }
+  spinFromEvent(e);
+});
+spinEl.addEventListener('pointermove', e => { if ((e.buttons & 1) && !remoteTurn()) spinFromEvent(e); });
+spinEl.addEventListener('dblclick', () => { if (!remoteTurn()) setSpin(0, 0); });
+
+function setAssist(v) {
+  assist = v;
+  try { localStorage.setItem('sinuca.mira', v ? 'assistida' : 'realista'); } catch { /* sem armazenamento */ }
+  $('btnAssist').textContent = v ? 'Mira: assistida' : 'Mira: realista';
+}
+
+$('btnCam').addEventListener('click', e => { setCamMode((camMode + 1) % 3); e.currentTarget.blur(); });
+$('btnAssist').addEventListener('click', e => { setAssist(!assist); e.currentTarget.blur(); });
+$('btnNew').addEventListener('click', e => { e.currentTarget.blur(); requestNewGame(true); });
+$('btnAgain').addEventListener('click', e => { e.currentTarget.blur(); requestNewGame(false); });
+
+addEventListener('resize', () => {
+  if (!innerWidth || !innerHeight) return;
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------------- Loop ----------------
+let last = performance.now(), acc = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  frame(now);
+}
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  handleKeys(dt);
+  const remote = remoteTurn();
+  if (remote) {
+    if (state === 'charging' || state === 'aiming') { pull = netPull; power = netPower; }
+  } else if (state === 'charging') {
+    chargeT += dt;
+    const ph = (chargeT / 1.25) % 2;
+    power = ph <= 1 ? ph : 2 - ph;
+    pull = 0.015 + power * 0.26;
+  } else if (state === 'shooting') {
+    strikeT += dt;
+    const k = Math.min(1, strikeT / 0.06);
+    pull = strikeFrom * (1 - k * k);
+    if (k >= 1) { pull = 0.015; doShoot(shotPower); }
+  } else if (state === 'aiming') {
+    pull = 0.015; power = 0;
+  }
+  if (state === 'rolling') {
+    acc += dt;
+    let n = 0;
+    while (acc >= STEP && n < 60) { physicsStep(STEP); acc -= STEP; n++; }
+    if (n >= 60) acc = 0;
+    if (!anyMoving()) {
+      if (remoteRolling) { if (pendingSync) applySync(pendingSync); }   // espera o resultado oficial de quem tacou
+      else if (++stillFrames > 6) endShot();
+    } else {
+      stillFrames = 0;
+      if (pendingSync && now - pendingAt > 2500) applySync(pendingSync);
+    }
+  }
+  if (online && !remote && (state === 'aiming' || state === 'charging' || state === 'placing') && now - lastSend > 60) {
+    lastSend = now;
+    netSend({ t: 'aim', aim, pull, power, sx: spin.x, sy: spin.y, st: state, cx: cue.x, cz: cue.z, ok: placeValid, called: calledPocket });
+  }
+  updateBallsVisual(dt);
+  updateCue();
+  updateGuide();
+  updatePocketMarks(now);
+  updateCamera(dt);
+  powerFill.style.width = (power * 100).toFixed(1) + '%';
+  lamp.visible = camera.position.y < 1.35;
+  renderer.render(scene, camera);
+}
+
+// ---------------- Online (PeerJS, conexão direta entre navegadores) ----------------
+const ROOM_PREFIX = 'sinuca3d-br-';
+const netPanel = $('netPanel'), netErr = $('netErr'), netBadge = $('netBadge');
+
+function loadPeer() {
+  const get = () => window.Peer || (window.peerjs && window.peerjs.Peer);
+  if (get()) return Promise.resolve(get());
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+    s.onload = () => get() ? resolve(get()) : reject(new Error('PeerJS indisponível'));
+    s.onerror = () => reject(new Error('Não foi possível baixar o PeerJS'));
+    document.head.appendChild(s);
+  });
+}
+function roomCode() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c = '';
+  for (let i = 0; i < 6; i++) c += abc[(Math.random() * abc.length) | 0];
+  return c;
+}
+function netSend(m) { if (conn && conn.open) conn.send(m); }
+function netError(text) { netErr.textContent = text; $('hostStatus').textContent = ''; }
+function peerErrorText(err) {
+  switch (err && err.type) {
+    case 'peer-unavailable': return 'Sala não encontrada. Confira o código e se o amigo está com a sala aberta.';
+    case 'network': case 'server-error': case 'socket-error': case 'socket-closed':
+      return 'Sem conexão com o servidor de salas (0.peerjs.com). A rede pode estar bloqueando.';
+    case 'browser-incompatible': return 'Este navegador não suporta conexão direta (WebRTC).';
+    default: return 'Erro de conexão: ' + (err && (err.message || err.type) || 'desconhecido');
+  }
+}
+function resetPeer() {
+  try { if (conn) conn.close(); } catch { /* já fechada */ }
+  try { if (peer) peer.destroy(); } catch { /* já destruído */ }
+  conn = null; peer = null;
+}
+
+async function hostRoom() {
+  netError('');
+  resetPeer();
+  let Peer;
+  try { Peer = await loadPeer(); } catch (e) { netError(e.message); return; }
+  const code = roomCode();
+  $('roomCode').textContent = code;
+  $('hostInfo').hidden = false;
+  $('hostStatus').textContent = 'Criando sala…';
+  peer = new Peer(ROOM_PREFIX + code, { debug: 0 });
+  peer.on('open', () => { $('hostStatus').textContent = 'Sala criada. Envie o código ao seu amigo e aguarde ele entrar…'; });
+  peer.on('connection', c => {
+    if (conn && conn.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); }); return; }
+    setupConn(c, 0);
+  });
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id') { hostRoom(); return; }
+    netError(peerErrorText(err));
+  });
+}
+
+async function joinRoom(code) {
+  code = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 6) { netError('O código tem 6 letras/números.'); return; }
+  netError('');
+  resetPeer();
+  $('hostInfo').hidden = true;
+  let Peer;
+  try { Peer = await loadPeer(); } catch (e) { netError(e.message); return; }
+  $('joinStatus').textContent = 'Conectando…';
+  peer = new Peer({ debug: 0 });
+  peer.on('open', () => setupConn(peer.connect(ROOM_PREFIX + code, { reliable: true, serialization: 'json' }), 1));
+  peer.on('error', err => { $('joinStatus').textContent = ''; netError(peerErrorText(err)); });
+}
+
+function setupConn(c, idx) {
+  conn = c;
+  c.on('open', () => {
+    online = true; me = idx;
+    netPanel.classList.remove('show');
+    $('joinStatus').textContent = '';
+    netBadge.textContent = `Online · você é o Jogador ${idx + 1}`;
+    netBadge.hidden = false;
+    $('btnOnline').textContent = 'Sair do online';
+    if (idx === 0) {
+      newGame();
+      flash('Amigo conectado! Você começa: posicione a branca.');
+      sendSync('Conectado! O Jogador 1 (seu amigo) começa a partida.', false, true);
+    }
+    updateHUD(); setStatus();
+  });
+  c.on('data', onNet);
+  c.on('close', () => { if (conn === c) leaveOnline('Conexão com o amigo encerrada. Continuando no modo local.'); });
+  c.on('error', err => netError(peerErrorText(err)));
+}
+
+function leaveOnline(text) {
+  const was = online;
+  online = false; me = 0;
+  remoteRolling = false; pendingSync = null;
+  resetPeer();
+  netBadge.hidden = true;
+  $('btnOnline').textContent = 'Jogar online';
+  $('hostInfo').hidden = true;
+  if (was && text) flash(text, true);
+  updateHUD(); setStatus();
+}
+
+function snapshot() {
+  return { balls: balls.map(b => [b.x, b.z, b.onTable ? 1 : 0]), turn, groups: [...groups], isBreak, kitchen, state, called: calledPocket };
+}
+function sendSync(msg = '', foul = false, reset = false, over = null) {
+  if (online) netSend({ t: 'sync', ...snapshot(), msg, foul, reset, over });
+}
+
+function applySync(m) {
+  pendingSync = null; remoteRolling = false; shot = null; stillFrames = 0;
+  m.balls.forEach(([x, z, on], i) => {
+    const b = balls[i];
+    b.vx = b.vz = b.wx = b.wy = b.wz = 0; b.x = x; b.z = z;
+    if (on) { b.onTable = true; b.fall = null; b.mesh.position.set(x, R, z); }
+    else if (b.onTable || !b.fall) {
+      const p = nearestPocket(b);
+      b.onTable = false; b.fall = { done: true }; b.mesh.position.set(p.x, -0.2 + R, p.z);
+    }
+  });
+  turn = m.turn; groups = m.groups; isBreak = m.isBreak; kitchen = m.kitchen; calledPocket = m.called;
+  state = m.state; power = 0; pull = 0.015; netPower = 0; netPull = 0.015;
+  placeValid = true; cue.mesh.material.opacity = 1;
+  headLine.visible = state === 'placing' && kitchen;
+  setSpin(0, 0);
+  if (m.over) showOver(m.over.winner, m.over.why); else $('over').classList.remove('show');
+  if (m.msg) flash(m.msg, m.foul);
+  updateHUD(); setStatus();
+}
+
+function onNet(m) {
+  if (!m || typeof m !== 'object') return;
+  switch (m.t) {
+    case 'sync':
+      if (state === 'rolling' && remoteRolling && !m.reset) { pendingSync = m; pendingAt = performance.now(); }
+      else applySync(m);
+      break;
+    case 'aim': {
+      if (!remoteTurn() || state === 'rolling' || state === 'over' || pendingSync) break;
+      aim = m.aim; netPull = m.pull; netPower = m.power; calledPocket = m.called;
+      if (spin.x !== m.sx || spin.y !== m.sy) { spin.x = m.sx; spin.y = m.sy; showSpin(); }
+      cue.x = m.cx; cue.z = m.cz;
+      cue.mesh.material.opacity = m.st === 'placing' && !m.ok ? 0.4 : 1;
+      if (state !== m.st) { state = m.st; headLine.visible = state === 'placing' && kitchen; setStatus(); }
+      break;
+    }
+    case 'shot':
+      if (pendingSync) applySync(pendingSync);
+      if (!remoteTurn()) break;
+      cue.x = m.cx; cue.z = m.cz; aim = m.aim; calledPocket = m.called;
+      spin.x = m.sx; spin.y = m.sy; showSpin();
+      cue.mesh.material.opacity = 1;
+      doShoot(m.power, true);
+      break;
+    case 'new':
+      if (me === 0) { newGame(); sendSync('Nova partida', false, true); }
+      break;
+    case 'full':
+      netError('Essa sala já tem dois jogadores.');
+      break;
+  }
+}
+
+$('btnOnline').addEventListener('click', e => {
+  e.currentTarget.blur();
+  if (online) { if (confirm('Sair da partida online?')) leaveOnline(''); return; }
+  netErr.textContent = '';
+  netPanel.classList.add('show');
+});
+$('btnHost').addEventListener('click', hostRoom);
+$('btnJoin').addEventListener('click', () => joinRoom($('joinCode').value));
+$('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom($('joinCode').value); });
+$('btnNetClose').addEventListener('click', () => netPanel.classList.remove('show'));
+// Publicado num site (ex.: GitHub Pages), o botão copia um link que já entra na sala; localmente, só o código.
+const isPublicSite = /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const copyLabel = isPublicSite ? 'Copiar link' : 'Copiar código';
+$('btnCopy').textContent = copyLabel;
+$('btnCopy').addEventListener('click', async () => {
+  const code = $('roomCode').textContent;
+  const text = isPublicSite ? `${location.origin}${location.pathname}?sala=${code}` : code;
+  try { await navigator.clipboard.writeText(text); $('btnCopy').textContent = 'Copiado'; }
+  catch { $('btnCopy').textContent = 'Copie manualmente'; }
+  setTimeout(() => { $('btnCopy').textContent = copyLabel; }, 1500);
+});
+addEventListener('beforeunload', () => resetPeer());
+
+// ganchos para depuração no console
+window.sinuca = {
+  balls, camera, POCKETS,
+  get state() { return state; }, set state(v) { state = v; }, get turn() { return turn; }, get groups() { return groups; },
+  tick(n = 1) { for (let i = 0; i < n; i++) frame(last + 1000 / 60); },
+  get online() { return online; }, get me() { return me; }, get aim() { return aim; },
+};
+
+newGame();
+setCamMode(0);
+setAssist(assist);
+{
+  const sala = new URLSearchParams(location.search).get('sala');
+  if (sala) { $('joinCode').value = sala; netPanel.classList.add('show'); joinRoom(sala); }
+}
+requestAnimationFrame(loop);
+</script>
+<script>
+  setTimeout(function () {
+    if (!window.__sinucaOk) {
+      var l = document.getElementById('loading');
+      if (l) l.textContent = 'Não foi possível carregar o Three.js. Verifique a conexão com a internet e recarregue.';
+    }
+  }, 8000);
+</script>
+</body>
+</html>
