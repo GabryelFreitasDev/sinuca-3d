@@ -109,7 +109,7 @@
     <b>← →</b> ajuste fino (<b>Shift</b> = mais fino) · <b>Espaço</b> também taca<br>
     <b>Efeito</b>: clique na bola branca ao lado ou <b>W A S D</b> (<b>X</b> centraliza)<br>
     <b>Botão direito</b> gira a câmera · <b>roda</b> zoom · <b>C</b> troca a câmera<br>
-    <b>Câmera atrás da bola</b>: arraste com o botão direito para mirar<br>
+    <b>Câmera atrás da bola</b>: clique e mova o mouse para mirar (<b>Esc</b> solta) · <b>↑ ↓</b> altura<br>
     <b>M</b> mira assistida/realista · <b>Bola 8</b>: clique numa caçapa · <b>H</b> oculta
   </div>
   <div class="btns">
@@ -469,7 +469,11 @@ let turn = 0, groups = [null, null], isBreak = true, kitchen = true, placeValid 
 let aim = 0, power = 0, chargeT = 0, chargeSrc = null, pull = 0.015, strikeT = 0, strikeFrom = 0, shotPower = 0;
 let shot = null, stillFrames = 0, calledPocket = null;
 const spin = { x: 0, y: 0 };
-let cueCamDist = 0.95, cueCamH = 0.3;     // câmera atrás da bola (arraste com o botão direito / roda)
+// Câmera atrás da bola: órbita em volta da branca (ângulo, inclinação, distância) suavizada a cada quadro.
+let userPitch = 0.33, userDist = 0.92;    // ajustáveis: ↑ ↓, arrastar com o botão direito, roda
+const cueCam = { yaw: 0, pitch: 0.33, dist: 0.92, fx: 0, fz: 0, ahead: 0.8 };
+const shotFocus = { x: 0, z: 0, yaw: 0 };
+const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 let assist = true;                        // mira assistida (linhas) ou realista (só o taco)
 try { assist = localStorage.getItem('sinuca.mira') !== 'realista'; } catch { /* sem armazenamento */ }
 
@@ -718,7 +722,7 @@ function updateGuide() {
 
 // ---------------- Câmera ----------------
 let camMode = 0, camAnim = null;
-const lookT = new V3(), goalP = new V3(), goalT = new V3();
+const lookT = new V3();
 const CAM_NAMES = ['Câmera: livre', 'Câmera: de cima', 'Câmera: atrás da bola'];
 function camPreset(m) {
   const aspect = camera.aspect > 0 && Number.isFinite(camera.aspect) ? camera.aspect : 1.6;
@@ -730,30 +734,48 @@ function setCamMode(m) {
   const prev = camMode; camMode = m;
   document.getElementById('btnCam').textContent = CAM_NAMES[m];
   if (m === 2) {
-    controls.enabled = false; lookT.copy(controls.target); camAnim = null;
-    goalP.copy(camera.position); goalT.copy(lookT);
+    controls.enabled = false; camAnim = null;
+    // parte da posição atual da câmera para a transição ser contínua
+    const ox = camera.position.x - cue.x, oz = camera.position.z - cue.z, oy = camera.position.y - R;
+    const d = Math.max(0.3, Math.hypot(ox, oy, oz));
+    cueCam.yaw = Math.atan2(-oz, -ox); cueCam.dist = d; cueCam.pitch = Math.asin(clamp(oy / d, -0.2, 1.4));
+    cueCam.fx = cue.x; cueCam.fz = cue.z; cueCam.ahead = 0;
     setStatus();
     return;
   }
+  unlockPointer();
   controls.enabled = true;
   if (prev === 2) controls.target.copy(lookT);
   const [p, t] = camPreset(m);
   camAnim = { p0: camera.position.clone(), p1: p, t0: controls.target.clone(), t1: t, k: 0 };
   setStatus();
 }
-function updateCamera(dt) {
-  if (camMode === 2) {
-    const dx = Math.cos(aim), dz = Math.sin(aim);
-    if (state === 'aiming' || state === 'charging' || state === 'shooting') {
-      goalP.set(cue.x - dx * cueCamDist, cueCamH, cue.z - dz * cueCamDist);
-      goalT.set(cue.x + dx * 0.8, 0, cue.z + dz * 0.8);
-    } else if (state === 'placing' || state === 'over') {
-      const [p, t] = camPreset(0); goalP.copy(p); goalT.copy(t);
-    }
-    const k = 1 - Math.exp(-12 * dt);
-    camera.position.lerp(goalP, k); lookT.lerp(goalT, k); camera.lookAt(lookT);
-    return;
+function updateCueCam(dt) {
+  let tYaw = aim, tPitch = userPitch, tDist = userDist, tfx = cue.x, tfz = cue.z, tAhead = 0.8;
+  if (state === 'rolling') {
+    // depois da tacada: sobe e recua ao longo da linha da tacada para mostrar o resultado
+    tfx = shotFocus.x; tfz = shotFocus.z; tYaw = shotFocus.yaw; tPitch = 0.62; tDist = 1.7; tAhead = 0.9;
+  } else if (state === 'placing' || state === 'over') {
+    tfx = 0; tfz = 0; tYaw = cueCam.yaw; tPitch = 1.05; tDist = 2.7; tAhead = 0;
   }
+  const kYaw = 1 - Math.exp(-(isLocked() ? 28 : 12) * dt), k = 1 - Math.exp(-5 * dt);
+  cueCam.yaw += angDiff(tYaw, cueCam.yaw) * kYaw;
+  cueCam.pitch += (tPitch - cueCam.pitch) * k;
+  cueCam.dist += (tDist - cueCam.dist) * k;
+  cueCam.fx += (tfx - cueCam.fx) * k;
+  cueCam.fz += (tfz - cueCam.fz) * k;
+  cueCam.ahead += (tAhead - cueCam.ahead) * k;
+  const c = Math.cos(cueCam.yaw), s = Math.sin(cueCam.yaw), hd = cueCam.dist * Math.cos(cueCam.pitch);
+  const px = cueCam.fx - c * hd, pz = cueCam.fz - s * hd;
+  let py = R + cueCam.dist * Math.sin(cueCam.pitch);
+  if (Math.abs(px) > HL - 0.02 || Math.abs(pz) > HW - 0.02) py = Math.max(py, RAIL_H + 0.08);   // não entra na madeira
+  camera.position.set(px, py, pz);
+  lookT.set(cueCam.fx + c * cueCam.ahead, 0, cueCam.fz + s * cueCam.ahead);
+  camera.lookAt(lookT);
+}
+
+function updateCamera(dt) {
+  if (camMode === 2) { updateCueCam(dt); return; }
   if (camAnim) {
     camAnim.k = Math.min(1, camAnim.k + dt / 0.7);
     const e = camAnim.k < 0.5 ? 2 * camAnim.k ** 2 : 1 - (-2 * camAnim.k + 2) ** 2 / 2;
@@ -805,9 +827,11 @@ function setStatus() {
   else if (state === 'placing') t = `${name}: bola na mão — clique para posicionar a branca${kitchen ? ' atrás da linha' : ''}`;
   else if (state === 'charging') t = 'Solte para tacar · clique direito ou Esc cancela';
   else if (onEight() && calledPocket === null) t = `${name}: na bola 8 — cante a caçapa clicando nela`;
+  else if (camMode === 2 && !isLocked()) t = `${name}: clique na mesa para mirar movendo o mouse`;
   else {
-    const how = camMode === 2 ? 'arraste com o botão direito para mirar' : 'mire com o mouse';
-    t = `${name}: ${onEight() ? '8 cantada — ' : ''}${how} e segure o clique para tacar`;
+    const how = camMode === 2 ? 'mova o mouse para mirar' : 'mire com o mouse';
+    const esc = camMode === 2 ? ' · Esc solta o mouse' : '';
+    t = `${name}: ${onEight() ? '8 cantada — ' : ''}${how} e segure o clique para tacar${esc}`;
   }
   statusEl.textContent = t;
 }
@@ -888,7 +912,7 @@ function doShoot(p, fromNet = false) {
   const g = groups[turn];
   shot = { firstHit: null, pocketed: [], isBreak, remBefore: g ? remaining(g) : -1, called: calledPocket };
   state = 'rolling'; stillFrames = 0; acc = 0;
-  if (camMode === 2) { goalP.set(cue.x - dx * 1.4, 1.0, cue.z - dz * 1.4); goalT.set(cue.x + dx * 0.6, 0, cue.z + dz * 0.6); }
+  shotFocus.x = cue.x; shotFocus.z = cue.z; shotFocus.yaw = aim;
   sfx('cue', 0.3 + p);
   statusEl.textContent = 'Bolas em movimento…';
 }
@@ -1008,19 +1032,40 @@ function pocketAt(e) {
   return best;
 }
 
+// Captura do mouse (pointer lock) na câmera atrás da bola: mira sem esbarrar na borda da tela.
+const isLocked = () => document.pointerLockElement === canvas;
+function lockPointer() {
+  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* navegador recusou */ }
+}
+function unlockPointer() { if (isLocked()) document.exitPointerLock(); }
+// o mouse fica capturado só enquanto é a sua vez de mirar/tacar; cantar a 8 e posicionar a branca precisam do cursor
+const keepLock = () => camMode === 2 && !remoteTurn()
+  && (state === 'aiming' || state === 'charging' || state === 'shooting' || state === 'rolling')
+  && !(state === 'aiming' && onEight() && calledPocket === null);
+document.addEventListener('pointerlockchange', () => {
+  if (!isLocked() && state === 'charging' && chargeSrc === 'mouse') cancelCharge();
+  setStatus();
+});
+
 canvas.addEventListener('pointermove', e => {
   // botão direito apertado durante a força (clique "encadeado") cancela a tacada
   if (state === 'charging' && (e.buttons & 2)) { cancelCharge(); return; }
-  // câmera atrás da bola: arrastar com o botão direito gira a mira em volta da branca e sobe/desce a câmera
-  if (camMode === 2 && (e.buttons & 2)) {
-    cueCamH = clamp(cueCamH - e.movementY * 0.002, 0.06, 1.3);
-    if (state === 'aiming' && !remoteTurn()) aim += e.movementX * (e.shiftKey ? 0.0007 : 0.0035);
+  if (camMode === 2) {
+    const own = !remoteTurn() && state === 'aiming';
+    const sens = e.shiftKey ? 0.0005 : 0.0025;
+    if (e.buttons & 2) {   // arrastar com o direito: mira + altura da câmera
+      userPitch = clamp(userPitch + e.movementY * 0.004, 0.05, 1.25);
+      if (own) aim += e.movementX * sens;
+      return;
+    }
+    if (isLocked()) { if (own) aim += e.movementX * sens; return; }
+    if (!remoteTurn() && state === 'placing') movePlacement(e);
     return;
   }
   if (e.buttons & 6) return;   // girando/zoom da câmera livre
   if (remoteTurn()) return;
   if (state === 'placing') movePlacement(e);
-  else if (state === 'aiming' && camMode !== 2) {
+  else if (state === 'aiming') {
     const p = tablePoint(e);
     if (p) { const dx = p.x - cue.x, dz = p.z - cue.z; if (dx * dx + dz * dz > 1e-6) aim = Math.atan2(dz, dx); }
   }
@@ -1029,17 +1074,18 @@ canvas.addEventListener('mousedown', e => { if (e.button === 2 && state === 'cha
 canvas.addEventListener('wheel', e => {
   if (camMode !== 2) return;
   e.preventDefault();
-  cueCamDist = clamp(cueCamDist * Math.exp(e.deltaY * 0.001), 0.35, 2.5);
+  userDist = clamp(userDist * Math.exp(e.deltaY * 0.001), 0.35, 2.5);
 }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
   initAudio();
   if (e.button !== 0 || remoteTurn()) return;
   if (state === 'placing') { movePlacement(e); tryPlace(); return; }
   if (state !== 'aiming') return;
-  if (onEight()) {
+  if (onEight() && !isLocked()) {
     const pk = pocketAt(e);
     if (pk >= 0) { calledPocket = pk; flash('Caçapa cantada para a 8'); setStatus(); return; }
   }
+  if (camMode === 2 && !isLocked() && !(onEight() && calledPocket === null)) { lockPointer(); return; }   // 1º clique captura o mouse
   startCharge('mouse');
 });
 addEventListener('pointerup', e => {
@@ -1075,6 +1121,10 @@ function handleKeys(dt) {
     const rate = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 0.05 : 0.6;
     if (keys.has('ArrowLeft')) aim -= rate * dt;
     if (keys.has('ArrowRight')) aim += rate * dt;
+  }
+  if (camMode === 2) {   // altura da câmera atrás da bola
+    if (keys.has('ArrowUp')) userPitch = clamp(userPitch + 0.8 * dt, 0.05, 1.25);
+    if (keys.has('ArrowDown')) userPitch = clamp(userPitch - 0.8 * dt, 0.05, 1.25);
   }
   if (state === 'aiming' || state === 'placing') {
     let sx = 0, sy = 0;
@@ -1161,6 +1211,7 @@ function frame(now) {
     lastSend = now;
     netSend({ t: 'aim', aim, pull, power, sx: spin.x, sy: spin.y, st: state, cx: cue.x, cz: cue.z, ok: placeValid, called: calledPocket });
   }
+  if (isLocked() && !keepLock()) unlockPointer();
   updateBallsVisual(dt);
   updateCue();
   updateGuide();
