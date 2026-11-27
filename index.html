@@ -109,7 +109,7 @@
     <b>← →</b> ajuste fino (<b>Shift</b> = mais fino) · <b>Espaço</b> também taca<br>
     <b>Efeito</b>: clique na bola branca ao lado ou <b>W A S D</b> (<b>X</b> centraliza)<br>
     <b>Botão direito</b> gira a câmera · <b>roda</b> zoom · <b>C</b> troca a câmera<br>
-    <b>Câmera atrás da bola</b>: clique e mova o mouse para mirar (<b>Esc</b> solta) · <b>↑ ↓</b> altura<br>
+    <b>Câmera atrás da bola</b>: mova o mouse para mirar (o clique prende o mouse; <b>Esc</b> solta) · <b>↑ ↓</b> altura<br>
     <b>M</b> mira assistida/realista · <b>Bola 8</b>: clique numa caçapa · <b>H</b> oculta
   </div>
   <div class="btns">
@@ -827,10 +827,9 @@ function setStatus() {
   else if (state === 'placing') t = `${name}: bola na mão — clique para posicionar a branca${kitchen ? ' atrás da linha' : ''}`;
   else if (state === 'charging') t = 'Solte para tacar · clique direito ou Esc cancela';
   else if (onEight() && calledPocket === null) t = `${name}: na bola 8 — cante a caçapa clicando nela`;
-  else if (camMode === 2 && !isLocked()) t = `${name}: clique na mesa para mirar movendo o mouse`;
   else {
     const how = camMode === 2 ? 'mova o mouse para mirar' : 'mire com o mouse';
-    const esc = camMode === 2 ? ' · Esc solta o mouse' : '';
+    const esc = camMode === 2 && isLocked() ? ' · Esc solta o mouse' : '';
     t = `${name}: ${onEight() ? '8 cantada — ' : ''}${how} e segure o clique para tacar${esc}`;
   }
   statusEl.textContent = t;
@@ -894,7 +893,8 @@ function cancelCharge() {
   setStatus();
 }
 function release() {
-  if (power < 0.015) { state = 'aiming'; return; }
+  // clique rápido (ex.: só para prender o mouse) não taca
+  if (power < 0.015 || chargeT < 0.12) { state = 'aiming'; power = 0; pull = 0.015; setStatus(); return; }
   shotPower = power; strikeFrom = pull; strikeT = 0; state = 'shooting';
 }
 
@@ -1034,9 +1034,16 @@ function pocketAt(e) {
 
 // Captura do mouse (pointer lock) na câmera atrás da bola: mira sem esbarrar na borda da tela.
 const isLocked = () => document.pointerLockElement === canvas;
-function lockPointer() {
-  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* navegador recusou */ }
+let lockWarned = false;
+function lockRefused() {
+  if (lockWarned) return;
+  lockWarned = true;
+  flash('Este navegador não deixou prender o mouse: a mira segue o mouse normalmente (ou arraste com o botão direito)');
 }
+function lockPointer() {
+  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(lockRefused); } catch { lockRefused(); }
+}
+document.addEventListener('pointerlockerror', lockRefused);
 function unlockPointer() { if (isLocked()) document.exitPointerLock(); }
 // o mouse fica capturado só enquanto é a sua vez de mirar/tacar; cantar a 8 e posicionar a branca precisam do cursor
 const keepLock = () => camMode === 2 && !remoteTurn()
@@ -1058,8 +1065,9 @@ canvas.addEventListener('pointermove', e => {
       if (own) aim += e.movementX * sens;
       return;
     }
-    if (isLocked()) { if (own) aim += e.movementX * sens; return; }
-    if (!remoteTurn() && state === 'placing') movePlacement(e);
+    // com ou sem captura, mover o mouse gira a mira (preso, não há limite de borda)
+    if (own) aim += e.movementX * sens;
+    else if (!remoteTurn() && state === 'placing') movePlacement(e);
     return;
   }
   if (e.buttons & 6) return;   // girando/zoom da câmera livre
@@ -1085,7 +1093,8 @@ canvas.addEventListener('pointerdown', e => {
     const pk = pocketAt(e);
     if (pk >= 0) { calledPocket = pk; flash('Caçapa cantada para a 8'); setStatus(); return; }
   }
-  if (camMode === 2 && !isLocked() && !(onEight() && calledPocket === null)) { lockPointer(); return; }   // 1º clique captura o mouse
+  // na câmera atrás da bola o clique também tenta prender o mouse (sem borda); se o navegador recusar, segue sem captura
+  if (camMode === 2 && !isLocked() && !(onEight() && calledPocket === null)) lockPointer();
   startCharge('mouse');
 });
 addEventListener('pointerup', e => {
