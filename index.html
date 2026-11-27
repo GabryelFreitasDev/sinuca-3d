@@ -995,19 +995,30 @@ function endShot() {
   sendSync(text, !!foul);
 }
 
-// Quem deve bola devolve à marca do pé da mesa a menor bola do seu grupo que estiver encaçapada.
-// Sem bola para pagar (ou sem grupo ainda), a dívida fica para a próxima que for encaçapada.
+// Pagar bola: quem deve tira da mesa a menor bola do adversário, que conta como encaçapada para ele.
+// Com a mesa aberta ainda não se sabe quais são as bolas do adversário: a dívida espera os grupos serem definidos.
+function removeBall(b) {
+  const p = nearestPocket(b);
+  b.vx = b.vz = b.wx = b.wy = b.wz = 0;
+  b.onTable = false; b.fall = { done: true };
+  b.mesh.position.set(p.x, -0.2 + R, p.z);
+}
 function settleDebts() {
   let text = '';
   for (let i = 0; i < 2; i++) {
-    const g = groups[i];
-    while (debts[i] > 0 && g) {
-      const nums = g === 'menores' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
-      const n = nums.find(k => !balls[k].onTable);
-      if (n === undefined) break;
-      respot(balls[n]);
+    const og = groups[1 - i];
+    if (!debts[i] || !og) continue;
+    const nums = og === 'menores' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
+    while (debts[i] > 0) {
+      const n = nums.find(k => balls[k].onTable);
+      if (n === undefined) {
+        text += `O Jogador ${2 - i} já não tem bolas na mesa; a dívida do Jogador ${i + 1} foi perdoada. `;
+        debts[i] = 0;
+        break;
+      }
+      removeBall(balls[n]);
       debts[i]--;
-      text += `Jogador ${i + 1} pagou a ${n}. `;
+      text += `Saiu da mesa a ${n} do Jogador ${2 - i}. `;
     }
   }
   return text;
