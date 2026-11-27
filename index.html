@@ -741,6 +741,7 @@ function setCamMode(m) {
     cueCam.yaw = Math.atan2(-oz, -ox); cueCam.dist = d; cueCam.pitch = Math.asin(clamp(oy / d, -0.2, 1.4));
     cueCam.fx = cue.x; cueCam.fz = cue.z; cueCam.ahead = 0;
     setStatus();
+    lockPointer();   // entrou na câmera de trás (tecla C ou botão): o mouse some e passa a controlar só o taco
     return;
   }
   unlockPointer();
@@ -827,6 +828,7 @@ function setStatus() {
   else if (state === 'placing') t = `${name}: bola na mão — clique para posicionar a branca${kitchen ? ' atrás da linha' : ''}`;
   else if (state === 'charging') t = 'Solte para tacar · clique direito ou Esc cancela';
   else if (onEight() && calledPocket === null) t = `${name}: na bola 8 — cante a caçapa clicando nela`;
+  else if (camMode === 2 && !isLocked() && !lockFallback()) t = `${name}: clique na mesa para prender o mouse e controlar o taco`;
   else {
     const how = camMode === 2 ? 'mova o mouse para mirar' : 'mire com o mouse';
     const esc = camMode === 2 && isLocked() ? ' · Esc solta o mouse' : '';
@@ -1053,6 +1055,7 @@ function tryPlace() {
   headLine.visible = false;
   if (isBreak) aim = Math.atan2(-cue.z, FOOT_X - cue.x);
   setStatus();
+  if (camMode === 2) lockPointer();   // branca posicionada: o mouse volta a controlar só o taco
 }
 function pocketAt(e) {
   const p = tablePoint(e);
@@ -1064,14 +1067,27 @@ function pocketAt(e) {
 
 // Captura do mouse (pointer lock) na câmera atrás da bola: mira sem esbarrar na borda da tela.
 const isLocked = () => document.pointerLockElement === canvas;
-let lockWarned = false;
+// Se o navegador recusar prender o mouse duas vezes seguidas (ex.: painel embutido), a mira passa a seguir o mouse solto.
+let lockFails = 0, lockPending = false, lockWarned = false;
+const lockFallback = () => lockFails >= 2;
 function lockRefused() {
-  if (lockWarned) return;
-  lockWarned = true;
-  flash('Este navegador não deixou prender o mouse: a mira segue o mouse normalmente (ou arraste com o botão direito)');
+  if (!lockPending) return;   // a recusa chega pela promessa e pelo evento; conta uma vez
+  lockPending = false;
+  lockFails++;
+  if (lockFallback()) {
+    if (!lockWarned) { lockWarned = true; flash('Este navegador não deixa prender o mouse: a mira segue o mouse solto (ou arraste com o botão direito)'); }
+  } else flash('Clique na mesa para prender o mouse e controlar o taco');
+  setStatus();
 }
 function lockPointer() {
-  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(lockRefused); } catch { lockRefused(); }
+  if (isLocked() || !keepLock()) return;
+  lockPending = true;
+  const plain = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(lockRefused); } catch { lockRefused(); } };
+  try {
+    // movimento bruto do mouse (sem a aceleração do sistema), quando o navegador suporta
+    const p = canvas.requestPointerLock({ unadjustedMovement: true });
+    if (p && p.catch) p.catch(err => (err && err.name === 'NotSupportedError') ? plain() : lockRefused());
+  } catch { plain(); }
 }
 document.addEventListener('pointerlockerror', lockRefused);
 function unlockPointer() { if (isLocked()) document.exitPointerLock(); }
@@ -1080,7 +1096,8 @@ const keepLock = () => camMode === 2 && !remoteTurn()
   && (state === 'aiming' || state === 'charging' || state === 'shooting' || state === 'rolling')
   && !(state === 'aiming' && onEight() && calledPocket === null);
 document.addEventListener('pointerlockchange', () => {
-  if (!isLocked() && state === 'charging' && chargeSrc === 'mouse') cancelCharge();
+  if (isLocked()) { lockPending = false; lockFails = 0; }
+  else if (state === 'charging' && chargeSrc === 'mouse') cancelCharge();
   setStatus();
 });
 
@@ -1095,8 +1112,9 @@ canvas.addEventListener('pointermove', e => {
       if (own) aim += e.movementX * sens;
       return;
     }
-    // com ou sem captura, mover o mouse gira a mira (preso, não há limite de borda)
-    if (own) aim += e.movementX * sens;
+    // mouse preso: o movimento só gira o taco. Solto, não mexe na mira (a seta poderia ir para outro monitor),
+    // a não ser em navegador que não deixa prender.
+    if (own && (isLocked() || lockFallback())) aim += e.movementX * sens;
     else if (!remoteTurn() && state === 'placing') movePlacement(e);
     return;
   }
@@ -1121,7 +1139,7 @@ canvas.addEventListener('pointerdown', e => {
   if (state !== 'aiming') return;
   if (onEight() && !isLocked()) {
     const pk = pocketAt(e);
-    if (pk >= 0) { calledPocket = pk; flash('Caçapa cantada para a 8'); setStatus(); return; }
+    if (pk >= 0) { calledPocket = pk; flash('Caçapa cantada para a 8'); setStatus(); if (camMode === 2) lockPointer(); return; }
   }
   // na câmera atrás da bola o clique também tenta prender o mouse (sem borda); se o navegador recusar, segue sem captura
   if (camMode === 2 && !isLocked() && !(onEight() && calledPocket === null)) lockPointer();
