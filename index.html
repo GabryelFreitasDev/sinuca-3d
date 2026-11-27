@@ -465,7 +465,7 @@ const groupLabel = g => g === 'menores' ? 'Menores (1–7)' : 'Maiores (9–15)'
 const remaining = g => balls.filter(b => b.onTable && typeOf(b.n) === g).length;
 
 let state = 'placing';      // placing | aiming | charging | shooting | rolling | over
-let turn = 0, groups = [null, null], isBreak = true, kitchen = true, placeValid = true;
+let turn = 0, groups = [null, null], debts = [0, 0], isBreak = true, kitchen = true, placeValid = true;
 let aim = 0, power = 0, chargeT = 0, chargeSrc = null, pull = 0.015, strikeT = 0, strikeFrom = 0, shotPower = 0;
 let shot = null, stillFrames = 0, calledPocket = null;
 const spin = { x: 0, y: 0 };
@@ -810,7 +810,7 @@ function updateHUD() {
     const el = $('p' + i), g = groups[i];
     el.classList.toggle('active', i === turn && state !== 'over');
     el.querySelector('.name span').textContent = `Jogador ${i + 1}${online && i === me ? ' (você)' : ''}`;
-    el.querySelector('.group').textContent = g ? groupLabel(g) : 'Mesa aberta';
+    el.querySelector('.group').textContent = (g ? groupLabel(g) : 'Mesa aberta') + (debts[i] ? ` · deve ${debts[i]}` : '');
     const box = el.querySelector('.balls'); box.innerHTML = '';
     if (!g) continue;
     const nums = g === 'menores' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
@@ -868,7 +868,7 @@ function updatePocketMarks(time) {
 // ---------------- Fluxo de jogo ----------------
 function newGame() {
   resetBalls();
-  turn = 0; groups = [null, null]; isBreak = true; kitchen = true; calledPocket = null;
+  turn = 0; groups = [null, null]; debts = [0, 0]; isBreak = true; kitchen = true; calledPocket = null;
   state = 'placing'; placeValid = true; power = 0; aim = 0;
   cue.mesh.material.opacity = 1; headLine.visible = true;
   setSpin(0, 0);
@@ -958,6 +958,18 @@ function endShot() {
   const gNow = groups[p];
   let keep = false;
   if (!foul) keep = s.isBreak ? objIn.length > 0 : (gNow ? objIn.some(n => typeOf(n) === gNow) : false);
+
+  // Pagar bola: a branca na caçapa e cada bola do adversário encaçapada custam uma bola a quem tacou.
+  const og = g ? (g === 'menores' ? 'maiores' : 'menores') : null;
+  const oppIn = og ? objIn.filter(n => typeOf(n) === og).length : 0;
+  const owed = (cueIn ? 1 : 0) + oppIn;
+  if (owed) {
+    debts[p] += owed;
+    const why = [cueIn ? 'a branca caiu' : '', oppIn ? `matou ${oppIn > 1 ? oppIn + ' bolas' : 'bola'} do adversário` : ''].filter(Boolean).join(' e ');
+    note += `Jogador ${p + 1} paga ${owed > 1 ? owed + ' bolas' : 'uma bola'} (${why}). `;
+  }
+  note += settleDebts();
+  if (debts[p] > 0 && owed) note += `Jogador ${p + 1} fica devendo ${debts[p]}. `;
   isBreak = false;
   calledPocket = null;
   if (!keep) turn = o;
@@ -979,6 +991,24 @@ function endShot() {
   headLine.visible = false;
   updateHUD(); setStatus();
   sendSync(text, !!foul);
+}
+
+// Quem deve bola devolve à marca do pé da mesa a menor bola do seu grupo que estiver encaçapada.
+// Sem bola para pagar (ou sem grupo ainda), a dívida fica para a próxima que for encaçapada.
+function settleDebts() {
+  let text = '';
+  for (let i = 0; i < 2; i++) {
+    const g = groups[i];
+    while (debts[i] > 0 && g) {
+      const nums = g === 'menores' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
+      const n = nums.find(k => !balls[k].onTable);
+      if (n === undefined) break;
+      respot(balls[n]);
+      debts[i]--;
+      text += `Jogador ${i + 1} pagou a ${n}. `;
+    }
+  }
+  return text;
 }
 
 function showOver(winner, why) {
@@ -1338,7 +1368,7 @@ function leaveOnline(text) {
 }
 
 function snapshot() {
-  return { balls: balls.map(b => [b.x, b.z, b.onTable ? 1 : 0]), turn, groups: [...groups], isBreak, kitchen, state, called: calledPocket };
+  return { balls: balls.map(b => [b.x, b.z, b.onTable ? 1 : 0]), turn, groups: [...groups], debts: [...debts], isBreak, kitchen, state, called: calledPocket };
 }
 function sendSync(msg = '', foul = false, reset = false, over = null) {
   if (online) netSend({ t: 'sync', ...snapshot(), msg, foul, reset, over });
@@ -1355,7 +1385,7 @@ function applySync(m) {
       b.onTable = false; b.fall = { done: true }; b.mesh.position.set(p.x, -0.2 + R, p.z);
     }
   });
-  turn = m.turn; groups = m.groups; isBreak = m.isBreak; kitchen = m.kitchen; calledPocket = m.called;
+  turn = m.turn; groups = m.groups; debts = Array.isArray(m.debts) ? [...m.debts] : [0, 0]; isBreak = m.isBreak; kitchen = m.kitchen; calledPocket = m.called;
   state = m.state; power = 0; pull = 0.015; netPower = 0; netPull = 0.015;
   placeValid = true; cue.mesh.material.opacity = 1;
   headLine.visible = state === 'placing' && kitchen;
@@ -1424,7 +1454,7 @@ addEventListener('beforeunload', () => resetPeer());
 // ganchos para depuração no console
 window.sinuca = {
   balls, camera, POCKETS,
-  get state() { return state; }, set state(v) { state = v; }, get turn() { return turn; }, get groups() { return groups; },
+  get state() { return state; }, set state(v) { state = v; }, get turn() { return turn; }, get groups() { return groups; }, get debts() { return debts; },
   tick(n = 1) { for (let i = 0; i < n; i++) frame(last + 1000 / 60); },
   get online() { return online; }, get me() { return me; }, get aim() { return aim; },
 };
